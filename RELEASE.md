@@ -17,11 +17,11 @@ The project uses git-tag-based semversioning with automated builds and releases 
 Before creating a release, ensure:
 
 1. All tests pass locally
-2. Documentation is updated
-3. CHANGELOG.md is updated
-4. Version follows semver conventions
-5. You're on the `main` branch
-6. Working directory is clean
+1. Documentation is updated
+1. CHANGELOG.md is updated
+1. Version follows semver conventions
+1. You're on the `main` branch
+1. Working directory is clean
 
 ## Local Release Process
 
@@ -58,10 +58,10 @@ git push origin v2.2.0
 When a tag is pushed to GitHub:
 
 1. **Test Suite**: Runs linting, type checking, and tests
-2. **Build Python Package**: Creates wheel and source distributions
-3. **Build Binaries**: Creates standalone binaries for Linux, macOS, and Windows
-4. **Create GitHub Release**: Uploads all artifacts and generates release notes
-5. **Publish to PyPI**: Automatically publishes to PyPI with trusted publishing
+1. **Build Python Package**: Creates wheel and source distributions
+1. **Build Binaries**: Creates standalone binaries for Linux, macOS, and Windows
+1. **Create GitHub Release**: Uploads all artifacts and generates release notes
+1. **Publish to PyPI**: Automatically publishes to PyPI with trusted publishing
 
 ## Version Management
 
@@ -88,6 +88,7 @@ hatch version
 ### CI Workflow (`.github/workflows/ci.yml`)
 
 Runs on every push and pull request to `main`:
+
 - Tests on multiple Python versions (3.10, 3.11, 3.12)
 - Tests on multiple platforms (Linux, macOS, Windows)
 - Linting and type checking
@@ -96,6 +97,7 @@ Runs on every push and pull request to `main`:
 ### Release Workflow (`.github/workflows/release.yml`)
 
 Runs on git tags matching `v*`:
+
 - Comprehensive test suite
 - Python package build
 - Binary compilation for multiple platforms
@@ -107,11 +109,13 @@ Runs on git tags matching `v*`:
 Each release creates:
 
 ### Python Package
+
 - Wheel distribution (`.whl`)
 - Source distribution (`.tar.gz`)
 - Published to PyPI
 
 ### Binary Executables
+
 - `imagealpha-linux-x86_64` (Linux)
 - `imagealpha-macos-x86_64` (macOS)
 - `imagealpha-windows-x86_64.exe` (Windows)
@@ -119,6 +123,7 @@ Each release creates:
 ## Release Notes
 
 Release notes are automatically generated from:
+
 - Commit messages since the last release
 - GitHub issues and pull requests
 - Can be manually edited after release creation
@@ -128,18 +133,18 @@ Release notes are automatically generated from:
 For urgent fixes:
 
 1. Create a hotfix branch from the release tag
-2. Make minimal changes
-3. Test thoroughly
-4. Create a patch release (increment Z in vX.Y.Z)
-5. Follow normal release process
+1. Make minimal changes
+1. Test thoroughly
+1. Create a patch release (increment Z in vX.Y.Z)
+1. Follow normal release process
 
 ## Rollback Process
 
 If a release has issues:
 
 1. **PyPI**: Cannot delete, but can yank the release
-2. **GitHub**: Can delete the release and tag
-3. **Binaries**: Remove from release assets
+1. **GitHub**: Can delete the release and tag
+1. **Binaries**: Remove from release assets
 
 ```bash
 # Remove a problematic tag
@@ -152,18 +157,18 @@ git push origin --delete v1.2.3
 After a successful release:
 
 1. Verify PyPI publication
-2. Test installation from PyPI
-3. Update any dependent projects
-4. Announce the release if significant
+1. Test installation from PyPI
+1. Update any dependent projects
+1. Announce the release if significant
 
 ## Troubleshooting
 
 ### Common Issues
 
 1. **Test failures**: Fix issues before releasing
-2. **Build failures**: Check dependencies and build scripts
-3. **PyPI upload failures**: Check credentials and package metadata
-4. **Binary build failures**: Review platform-specific build steps
+1. **Build failures**: Check dependencies and build scripts
+1. **PyPI upload failures**: Check credentials and package metadata
+1. **Binary build failures**: Review platform-specific build steps
 
 ### Manual Release Recovery
 
@@ -184,6 +189,7 @@ hatch publish
 ## Monitoring
 
 Monitor releases through:
+
 - GitHub Actions logs
 - PyPI project page
 - Download statistics

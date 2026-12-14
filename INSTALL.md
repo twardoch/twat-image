@@ -41,7 +41,7 @@ sudo mv imagealpha /usr/local/bin/
 ### Windows (x86_64)
 
 1. Download `imagealpha-windows-x86_64.exe` from the [releases page](https://github.com/twardoch/image-alpha-utils/releases)
-2. Place it in a directory in your PATH, or run it directly
+1. Place it in a directory in your PATH, or run it directly
 
 ## Development Installation
 
@@ -110,8 +110,8 @@ imagealpha test.png output.png
 ### Common Issues
 
 1. **ImportError**: Make sure all dependencies are installed
-2. **Permission Error**: On Unix systems, ensure the binary has execute permissions
-3. **Module Not Found**: If using development install, activate the virtual environment
+1. **Permission Error**: On Unix systems, ensure the binary has execute permissions
+1. **Module Not Found**: If using development install, activate the virtual environment
 
 ### Getting Help
 

@@ -12,15 +12,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+
 - `.github/workflows/` CI (ci.yml, push.yml, release.yml) restored from backup.
 - `mkdocs.yml` and `src_docs/` MkDocs Material documentation site covering installation, quick start, operations reference, gray-to-alpha guide, CLI reference, AI boundary, API reference, style guide, and contributing guide.
 
 ### Fixed
+
 - `normalize_grayscale` now raises `ValueError` for threshold values in the ambiguous range `(1.0, 2.0)` — too large for fractions, too small for meaningful percentages. Previously `white_point=1.1` was silently accepted as a `1.1%` percentage, confusing users who intended an out-of-range fraction.
 - `test_edge_cases.py`: fixed `test_extreme_threshold_values` — `black_point=1, white_point=99` produced a `ValueError` under the current percentage formula; updated to `black_point=5, white_point=5` (valid equivalent defaults).
 - `test_edge_cases.py`: fixed `test_float_precision` — `white_point` and `black_point` were swapped so `white < black`, causing a `ValueError`; swapped them to the correct order.
 
 ### Changed
+
 - Renamed project from `twat-image` to `image-alpha-utils`.
 - Updated source directory from `src/twat_image` to `src/image_alpha_utils` (manual file copy and delete).
 - Updated import paths and references in tests (only a docstring in `tests/test_image_alpha_utils.py` needed update).
@@ -36,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Corrected calls to `create_alpha_image` and `igray2alpha` to use `negative` as a keyword argument after it was made keyword-only.
 
 ### Fixed
+
 - Corrected `noqa` comment format for `PLR0913` in `src/image_alpha_utils/gray2alpha.py`.
 
 ## [1.7.5] - 2025-02-15
@@ -89,11 +93,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added MIT License
 - Established modern Python packaging structure with PEP 621 compliance
 
-[Unreleased]: https://github.com/twardoch/image-alpha-utils/compare/v1.7.5...HEAD
-[1.7.5]: https://github.com/twardoch/image-alpha-utils/compare/v1.7.3...v1.7.5
-[1.7.3]: https://github.com/twardoch/image-alpha-utils/compare/v1.7.0...v1.7.3
-[1.7.0]: https://github.com/twardoch/image-alpha-utils/compare/v1.6.2...v1.7.0
-[1.6.2]: https://github.com/twardoch/image-alpha-utils/compare/v1.6.1...v1.6.2
-[1.6.1]: https://github.com/twardoch/image-alpha-utils/compare/v1.6.0...v1.6.1
-[1.6.0]: https://github.com/twardoch/image-alpha-utils/compare/v1.0.0...v1.6.0
 [1.0.0]: https://github.com/twardoch/image-alpha-utils/releases/tag/v1.0.0
+[1.6.0]: https://github.com/twardoch/image-alpha-utils/compare/v1.0.0...v1.6.0
+[1.6.1]: https://github.com/twardoch/image-alpha-utils/compare/v1.6.0...v1.6.1
+[1.6.2]: https://github.com/twardoch/image-alpha-utils/compare/v1.6.1...v1.6.2
+[1.7.0]: https://github.com/twardoch/image-alpha-utils/compare/v1.6.2...v1.7.0
+[1.7.3]: https://github.com/twardoch/image-alpha-utils/compare/v1.7.0...v1.7.3
+[1.7.5]: https://github.com/twardoch/image-alpha-utils/compare/v1.7.3...v1.7.5
+[unreleased]: https://github.com/twardoch/image-alpha-utils/compare/v1.7.5...HEAD

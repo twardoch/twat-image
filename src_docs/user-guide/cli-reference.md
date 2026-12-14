@@ -14,7 +14,7 @@ twat-image <command> [options]
 
 Run `twat-image --help` for the full list of sub-commands.
 
----
+______________________________________________________________________
 
 ## Commands
 
@@ -26,12 +26,12 @@ Convert an image to RGBA using its grayscale luminance as the alpha channel.
 twat-image gray2alpha INPUT OUTPUT [--color COLOR] [--white_point WP] [--black_point BP] [--negative]
 ```
 
-| Option | Default | Description |
-|---|---|---|
-| `--color` | `black` | Fill color (name, hex, or `R,G,B`) |
-| `--white_point` | `0.9` | Threshold above which pixels become fully white in the mask |
-| `--black_point` | `0.1` | Threshold below which pixels become fully black in the mask |
-| `--negative` | off | Invert alpha assignment (bright → opaque) |
+| Option          | Default | Description                                                 |
+| --------------- | ------- | ----------------------------------------------------------- |
+| `--color`       | `black` | Fill color (name, hex, or `R,G,B`)                          |
+| `--white_point` | `0.9`   | Threshold above which pixels become fully white in the mask |
+| `--black_point` | `0.1`   | Threshold below which pixels become fully black in the mask |
+| `--negative`    | off     | Invert alpha assignment (bright → opaque)                   |
 
 Pass `-` as `INPUT` or `OUTPUT` to use stdin / stdout.
 
@@ -91,17 +91,17 @@ Print version and available sub-commands.
 twat-image info
 ```
 
----
+______________________________________________________________________
 
 ## Standalone scripts
 
-| Script | Equivalent |
-|---|---|
-| `twat-image-gray2alpha` | `twat-image gray2alpha` |
-| `twat-image-scale` | `twat-image scale` |
-| `twat-image-crop` | `twat-image crop` |
-| `twat-image-outcrop` | `twat-image outcrop` |
-| `twat-image-normalize` | `twat-image normalize` |
-| `twat-image-convert` | `twat-image convert` |
-| `twat-image-info` | `twat-image info` |
-| `imagealpha` | Legacy alias for `gray2alpha` |
+| Script                  | Equivalent                    |
+| ----------------------- | ----------------------------- |
+| `twat-image-gray2alpha` | `twat-image gray2alpha`       |
+| `twat-image-scale`      | `twat-image scale`            |
+| `twat-image-crop`       | `twat-image crop`             |
+| `twat-image-outcrop`    | `twat-image outcrop`          |
+| `twat-image-normalize`  | `twat-image normalize`        |
+| `twat-image-convert`    | `twat-image convert`          |
+| `twat-image-info`       | `twat-image info`             |
+| `imagealpha`            | Legacy alias for `gray2alpha` |

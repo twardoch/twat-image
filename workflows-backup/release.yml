@@ -1,13 +1,10 @@
 name: Release
-
 on:
   push:
     tags: ["v*"]
-
 permissions:
   contents: write
   id-token: write
-
 jobs:
   test:
     name: Test Suite
@@ -17,24 +14,18 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Install Hatch
         run: pip install hatch
-
       - name: Run linting
         run: hatch run lint
-
       - name: Run type checking
         run: hatch run type-check
-
       - name: Run tests with coverage
         run: hatch run test-cov
-
   build-python:
     name: Build Python Package
     needs: test
@@ -44,37 +35,30 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Install UV
         uses: astral-sh/setup-uv@v5
         with:
           version: "latest"
           python-version: "3.12"
           enable-cache: true
-
       - name: Install build tools
         run: uv pip install build hatchling hatch-vcs
-
       - name: Build distributions
         run: uv run python -m build --outdir dist
-
       - name: Verify distribution files
         run: |
           ls -la dist/
           test -n "$(find dist -name '*.whl')" || (echo "Wheel file missing" && exit 1)
           test -n "$(find dist -name '*.tar.gz')" || (echo "Source distribution missing" && exit 1)
-
       - name: Upload Python artifacts
         uses: actions/upload-artifact@v4
         with:
           name: python-package
           path: dist/
-
   build-binaries:
     name: Build Binary (${{ matrix.os }})
     needs: test
@@ -91,34 +75,28 @@ jobs:
           - os: macos-latest
             artifact_name: macos-x86_64
             binary_ext: ""
-    
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install hatch pyinstaller
-
       - name: Build binary
         run: |
           python -m pip install .
           pyinstaller --onefile --name imagealpha-${{ matrix.artifact_name }}${{ matrix.binary_ext }} --console src/image_alpha_utils/gray2alpha.py
-
       - name: Upload binary artifacts
         uses: actions/upload-artifact@v4
         with:
           name: binary-${{ matrix.artifact_name }}
           path: dist/imagealpha-${{ matrix.artifact_name }}${{ matrix.binary_ext }}
-
   release:
     name: Create GitHub Release
     needs: [build-python, build-binaries]
@@ -131,10 +109,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
       - name: Download all artifacts
         uses: actions/download-artifact@v4
-
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
         with:
@@ -146,7 +122,6 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   publish-pypi:
     name: Publish to PyPI
     needs: [test, build-python]
@@ -160,8 +135,7 @@ jobs:
         with:
           name: python-package
           path: dist/
-
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          password: ${{ secrets.PYPI_TOKEN }} 
+          password: ${{ secrets.PYPI_TOKEN }}

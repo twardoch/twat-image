@@ -6,8 +6,8 @@
 # Specifies the build backend and its requirements for building the package
 [build-system]
 requires = [
-    "hatchling>=1.27.0", # Core build backend for Hatch
-    "hatch-vcs>=0.4.0", # Version Control System plugin for Hatch
+  "hatchling>=1.27.0", # Core build backend for Hatch
+  "hatch-vcs>=0.4.0",  # Version Control System plugin for Hatch
 
 ]
 build-backend = "hatchling.build" # Use Hatchling as the build backend
@@ -29,22 +29,18 @@ requires-python = ">=3.10" # Minimum Python version required
 license = "MIT"
 keywords = ["image", "alpha", "graphics", "utility", "conversion"]
 classifiers = [
-    "Development Status :: 4 - Beta",
-    "Programming Language :: Python",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: Implementation :: CPython",
-    "Programming Language :: Python :: Implementation :: PyPy",
+  "Development Status :: 4 - Beta",
+  "Programming Language :: Python",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: Implementation :: CPython",
+  "Programming Language :: Python :: Implementation :: PyPy",
 ]
 # Runtime Dependencies
 # -------------------
 # External packages required for the project to function
-dependencies = [
-    "fire",
-    "numpy",
-    "pillow",
-]
+dependencies = ["fire", "numpy", "pillow"]
 
 # Project Authors
 # ---------------
@@ -69,17 +65,17 @@ image = "twat_image"
 # Command-line scripts
 # --------------------
 [project.scripts]
-twat-image            = "twat_image.__main__:main"
-twat-image-version    = "twat_image.__main__:cmd_version"
-twat-image-info       = "twat_image.__main__:cmd_info"
+twat-image = "twat_image.__main__:main"
+twat-image-version = "twat_image.__main__:cmd_version"
+twat-image-info = "twat_image.__main__:cmd_info"
 twat-image-gray2alpha = "twat_image.__main__:cmd_gray2alpha"
-twat-image-convert    = "twat_image.__main__:cmd_convert"
-twat-image-scale      = "twat_image.__main__:cmd_scale"
-twat-image-crop       = "twat_image.__main__:cmd_crop"
-twat-image-outcrop    = "twat_image.__main__:cmd_outcrop"
-twat-image-normalize  = "twat_image.__main__:cmd_normalize"
-twat-image-genai      = "twat_image.__main__:cmd_genai"
-imagealpha            = "twat_image.gray2alpha:cli"
+twat-image-convert = "twat_image.__main__:cmd_convert"
+twat-image-scale = "twat_image.__main__:cmd_scale"
+twat-image-crop = "twat_image.__main__:cmd_crop"
+twat-image-outcrop = "twat_image.__main__:cmd_outcrop"
+twat-image-normalize = "twat_image.__main__:cmd_normalize"
+twat-image-genai = "twat_image.__main__:cmd_genai"
+imagealpha = "twat_image.gray2alpha:cli"
 
 # Version configuration using VCS (Git)
 [tool.hatch.version]
@@ -96,10 +92,10 @@ version-file = "src/twat_image/__version__.py"
 # Default development environment configuration
 [tool.hatch.envs.default]
 dependencies = [
-    "pytest>=8.3.4", # Testing framework
-    "pytest-cov>=6.0.0", # Coverage reporting
-    "mypy>=1.15.0", # Static type checker
-    "ruff>=0.9.6", # Fast Python linter
+  "pytest>=8.3.4",     # Testing framework
+  "pytest-cov>=6.0.0", # Coverage reporting
+  "mypy>=1.15.0",      # Static type checker
+  "ruff>=0.9.6",       # Fast Python linter
 ]
 
 # Scripts available in the default environment
@@ -117,15 +113,15 @@ python = ["3.10", "3.11", "3.12"]
 [tool.hatch.envs.lint]
 detached = true # Run in isolated environment
 dependencies = [
-    "mypy>=1.15.0", # Static type checker
-    "ruff>=0.9.6", # Fast Python linter
-    # Add project's direct runtime dependencies for MyPy analysis
-    "fire",
-    "numpy",
-    "pillow",
-    "types-Pillow",
-    # pytest is needed for test file analysis by mypy if not already pulled in
-    "pytest>=8.3.4",
+  "mypy>=1.15.0", # Static type checker
+  "ruff>=0.9.6",  # Fast Python linter
+  # Add project's direct runtime dependencies for MyPy analysis
+  "fire",
+  "numpy",
+  "pillow",
+  "types-Pillow",
+  # pytest is needed for test file analysis by mypy if not already pulled in
+  "pytest>=8.3.4",
 ]
 
 # Linting environment scripts
@@ -142,58 +138,58 @@ line-length = 120
 # Ruff lint rules configuration
 [tool.ruff.lint]
 select = [
-    "A",
-    "ARG",
-    "B",
-    "C",
-    "DTZ",
-    "E",
-    "EM",
-    "F",
-    "FBT",
-    "I",
-    "ICN",
-    "ISC",
-    "N",
-    "PLC",
-    "PLE",
-    "PLR",
-    "PLW",
-    "Q",
-    "RUF",
-    "S",
-    "T",
-    "TID",
-    "UP",
-    "W",
-    "YTT",
+  "A",
+  "ARG",
+  "B",
+  "C",
+  "DTZ",
+  "E",
+  "EM",
+  "F",
+  "FBT",
+  "I",
+  "ICN",
+  "ISC",
+  "N",
+  "PLC",
+  "PLE",
+  "PLR",
+  "PLW",
+  "Q",
+  "RUF",
+  "S",
+  "T",
+  "TID",
+  "UP",
+  "W",
+  "YTT",
 ]
 ignore = [
-    "ARG001",
-    "ARG002",
-    "ARG004",
-    "ARG005",
-    "B904",
-    "C901",
-    "DTZ005",
-    "E501",
-    "F401",
-    "F811",
-    "FBT001",
-    "FBT002",
-    "FBT003",
-    "I001",
-    "ISC001",
-    "N803",
-    "PLR0911",
-    "PLR0912",
-    "PLR0913",
-    "PLR0915",
-    "PLR2004",
-    "S311",
-    "S603",
-    "S607",
-    "T201",
+  "ARG001",
+  "ARG002",
+  "ARG004",
+  "ARG005",
+  "B904",
+  "C901",
+  "DTZ005",
+  "E501",
+  "F401",
+  "F811",
+  "FBT001",
+  "FBT002",
+  "FBT003",
+  "I001",
+  "ISC001",
+  "N803",
+  "PLR0911",
+  "PLR0912",
+  "PLR0913",
+  "PLR0915",
+  "PLR2004",
+  "S311",
+  "S603",
+  "S607",
+  "T201",
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -214,10 +210,7 @@ warn_no_return = true
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = [
-    "fire",
-    "webcolors"
-]
+module = ["fire", "webcolors"]
 ignore_missing_imports = true
 
 # Coverage.py configuration for test coverage
@@ -239,35 +232,27 @@ exclude_lines = ["no cov", "if __name__ == .__main__.:", "if TYPE_CHECKING:"]
 # Optional dependencies
 [project.optional-dependencies]
 test = [
-    "pytest>=8.3.4",
-    "pytest-cov>=6.0.0",
-    "pytest-xdist>=3.6.1", # For parallel test execution
-    "pytest-benchmark[histogram]>=5.1.0", # For performance testing
+  "pytest>=8.3.4",
+  "pytest-cov>=6.0.0",
+  "pytest-xdist>=3.6.1",                # For parallel test execution
+  "pytest-benchmark[histogram]>=5.1.0", # For performance testing
 
 ]
 dev = [
-    "pre-commit>=4.1.0", # Git pre-commit hooks
-    "ruff>=0.9.6", # Fast Python linter
-    "mypy>=1.15.0", # Static type checker
+  "pre-commit>=4.1.0", # Git pre-commit hooks
+  "ruff>=0.9.6",       # Fast Python linter
+  "mypy>=1.15.0",      # Static type checker
 
 ]
 
 docs = [
-    "mkdocs>=1.6.0",
-    "mkdocs-material>=9.5.0",
-    "mkdocstrings[python]>=0.27.0",
+  "mkdocs>=1.6.0",
+  "mkdocs-material>=9.5.0",
+  "mkdocstrings[python]>=0.27.0",
 ]
-all = [
-    "twat>=1.8.1",
-    "fire",
-    "numpy",
-    "pillow",
-    "twat-fs[all]>=2.7.7",
-]
+all = ["twat>=1.8.1", "fire", "numpy", "pillow", "twat-fs[all]>=2.7.7"]
 # Test environment configuration
-upload = [
-    "twat-fs[all]>=2.7.7",
-]
+upload = ["twat-fs[all]>=2.7.7"]
 [tool.hatch.envs.test]
 dependencies = [".[test]"]
 
@@ -281,12 +266,12 @@ bench-save = "python -m pytest -v -p no:briefcase tests/test_benchmark.py --benc
 # Pytest configuration
 [tool.pytest.ini_options]
 markers = [
-    "benchmark: marks tests as benchmarks (select with '-m benchmark')",
-    "unit: mark a test as a unit test",
-    "integration: mark a test as an integration test",
-    "slow: marks tests as slow (select with '-m slow')",
-    "online: marks tests that require internet access",
-    "requires_api_key: marks tests that require API keys",
+  "benchmark: marks tests as benchmarks (select with '-m benchmark')",
+  "unit: mark a test as a unit test",
+  "integration: mark a test as an integration test",
+  "slow: marks tests as slow (select with '-m slow')",
+  "online: marks tests that require internet access",
+  "requires_api_key: marks tests that require API keys",
 ]
 addopts = "-v -p no:briefcase"
 testpaths = ["tests"]
@@ -302,13 +287,13 @@ histogram = true
 storage = "file"
 save-data = true
 compare = [
-    "min", # Minimum time
-    "max", # Maximum time
-    "mean", # Mean time
-    "stddev", # Standard deviation
-    "median", # Median time
-    "iqr", # Inter-quartile range
-    "ops", # Operations per second
-    "rounds", # Number of rounds
+  "min",    # Minimum time
+  "max",    # Maximum time
+  "mean",   # Mean time
+  "stddev", # Standard deviation
+  "median", # Median time
+  "iqr",    # Inter-quartile range
+  "ops",    # Operations per second
+  "rounds", # Number of rounds
 
 ]

@@ -22,17 +22,17 @@ Input image
 
 Thresholds can be **fractions** (0.0 – 1.0) or **percentages** (integers ≥ 2):
 
-| Input | Meaning | Internal threshold |
-|---|---|---|
-| `white_point=0.9` | fraction: clip top 10% to white | 0.9 |
-| `white_point=10` | percentage: clip top 10% to white | `1 - 10/100 = 0.9` |
-| `black_point=0.1` | fraction: clip bottom 10% to black | 0.1 |
-| `black_point=10` | percentage: clip bottom 10% to black | `10/100 = 0.1` |
+| Input             | Meaning                              | Internal threshold |
+| ----------------- | ------------------------------------ | ------------------ |
+| `white_point=0.9` | fraction: clip top 10% to white      | 0.9                |
+| `white_point=10`  | percentage: clip top 10% to white    | `1 - 10/100 = 0.9` |
+| `black_point=0.1` | fraction: clip bottom 10% to black   | 0.1                |
+| `black_point=10`  | percentage: clip bottom 10% to black | `10/100 = 0.1`     |
 
 !!! note "Ambiguous range rejected"
-    Values strictly between 1.0 and 2.0 (e.g. `white_point=1.1`) are rejected
-    with `ValueError` because they are too large to be fractions and too small
-    to be meaningful percentages. Use fractions [0, 1] or percentages ≥ 2.
+Values strictly between 1.0 and 2.0 (e.g. `white_point=1.1`) are rejected
+with `ValueError` because they are too large to be fractions and too small
+to be meaningful percentages. Use fractions [0, 1] or percentages ≥ 2.
 
 ### Alpha assignment
 

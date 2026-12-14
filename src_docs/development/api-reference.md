@@ -20,8 +20,8 @@ Parse a color specification into an `(R, G, B)` tuple.
 Normalize contrast of a grayscale (`"L"` mode) image.
 
 1. Applies `ImageOps.autocontrast`
-2. Clamps pixels above `white_point` to 255 and below `black_point` to 0
-3. Linearly scales the midtone range
+1. Clamps pixels above `white_point` to 255 and below `black_point` to 0
+1. Linearly scales the midtone range
 
 **Threshold values:**
 

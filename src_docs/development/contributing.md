@@ -25,9 +25,9 @@ pytest tests/test_gray2alpha.py -x  # single file, stop on first failure
 ## Submitting changes
 
 1. Create a feature branch from `main`
-2. Make your changes; add or update tests
-3. Ensure `hatch run lint` and `hatch run type-check` pass with no errors
-4. Open a pull request against `main`
+1. Make your changes; add or update tests
+1. Ensure `hatch run lint` and `hatch run type-check` pass with no errors
+1. Open a pull request against `main`
 
 ## Reporting issues
 
