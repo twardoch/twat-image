@@ -58,6 +58,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `upload` extra and the `twat-fs` requirement of `all`.
 
 ### Fixed
+- `sort` and `rename-match` reserve each destination exclusively before moving or restoring a file.
+  A late collision leaves the other file intact. Failed moves remove their empty reservations.
+- `optimize --inplace` accepts distinct files whose names differ only by case. Batch checks compare
+  existing files by device and inode and fold case only for new names.
+- An unreadable input folder raises an error. Recursive scans warn on stderr for unreadable
+  subfolders, keep results from readable folders and exit with status 1.
+- Concurrent JPEG optimisations now restore Pillow's original `MAXBLOCK` setting.
+- All 497 tests passed offline with Hatch, including seven new regression cases. Ruff lint and formatting passed.
 - Folder scans report and skip symbolic links, including in `psd-layers`. Direct file links remain usable.
 - Each batch checks all output names together, including refined deltas and optional JPEGs. Two outputs
   cannot refer to the same file even with `--overwrite`.

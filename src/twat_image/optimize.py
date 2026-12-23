@@ -11,6 +11,7 @@ import sys
 import tempfile
 from importlib import import_module
 from pathlib import Path
+from threading import Lock
 from types import ModuleType
 
 import numpy as np
@@ -26,6 +27,7 @@ TOOL_TIMEOUT = 600
 CONVERT_WIDTH = 1024
 MAX_MEAN_RGB_ERROR = 32
 PNG_END = bytes.fromhex("00000000 49454e44 ae426082")
+_JPEG_LOCK = Lock()
 
 
 def _oxipng() -> ModuleType | None:
@@ -132,12 +134,13 @@ def _jpeg_bytes(image: Image.Image, quality: int, *, strip: bool) -> bytes | Non
     rgb = copy_metadata(image, rgba.convert("RGB"))
     metadata = {} if strip else {key: rgb.info[key] for key in ("dpi", "icc_profile") if key in rgb.info}
     # Pillow's one-byte-per-pixel estimate can truncate noisy progressive 4:4:4 JPEGs.
-    previous = ImageFile.MAXBLOCK
-    try:
-        ImageFile.MAXBLOCK = max(previous, 4 * image.width * image.height)
-        rgb.save(buffer, format="JPEG", quality=quality, subsampling=0, optimize=True, progressive=True, **metadata)
-    finally:
-        ImageFile.MAXBLOCK = previous
+    with _JPEG_LOCK:
+        previous = ImageFile.MAXBLOCK
+        try:
+            ImageFile.MAXBLOCK = max(previous, 4 * image.width * image.height)
+            rgb.save(buffer, format="JPEG", quality=quality, subsampling=0, optimize=True, progressive=True, **metadata)
+        finally:
+            ImageFile.MAXBLOCK = previous
     with Image.open(buffer, formats=["JPEG"]) as result:
         if result.size != image.size or not _acceptable_loss(rgba, result):
             return None

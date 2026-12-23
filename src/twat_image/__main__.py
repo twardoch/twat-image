@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import partial
 
 from twat.common.cli import run_cli
@@ -12,6 +13,7 @@ from twat_image.alpha import flatten, gray, matte
 from twat_image.background import mask, rmbg, unibg
 from twat_image.color import colormatch, normalize, repalette_files
 from twat_image.dpi import dpi
+from twat_image.files import scan_failed
 from twat_image.genai import backends, edit, generate, models, query
 from twat_image.geometry import border, crop, outcrop, quart, resize_canvas
 from twat_image.gray2alpha import gray2alpha
@@ -71,14 +73,25 @@ COMMANDS: dict[str, object] = {
 }
 
 
+def _run(commands: object, *, name: str, argv: Sequence[str] | None = None) -> None:
+    """Print results from readable folders before reporting an incomplete scan."""
+    token = scan_failed.set(False)
+    try:
+        run_cli(commands, name=name, argv=argv)
+        if scan_failed.get():
+            raise SystemExit(1)
+    finally:
+        scan_failed.reset(token)
+
+
 def main() -> None:
     """Run the twat-image CLI."""
-    run_cli(COMMANDS, name="twat-image")
+    _run(COMMANDS, name="twat-image")
 
 
 # cmd_crop, cmd_psd_build, ...: targets of [project.scripts]
 for name, command in COMMANDS.items():
-    globals()[f"cmd_{name.replace('-', '_')}"] = partial(run_cli, command, name=f"twat-image-{name}")
+    globals()[f"cmd_{name.replace('-', '_')}"] = partial(_run, command, name=f"twat-image-{name}")
 
 
 if __name__ == "__main__":

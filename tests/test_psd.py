@@ -1,5 +1,8 @@
 # this_file: tests/test_psd.py
+import errno
+import os
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -7,6 +10,7 @@ from PIL import Image
 from psd_tools import PSDImage
 
 from twat_image import psd
+from twat_image.__main__ import cmd_psd_layers, main
 
 
 def _png(path: Path, size: tuple[int, int], color: str) -> Path:
@@ -85,6 +89,36 @@ def test_psd_layers_when_scanning_then_skip_links(tmp_path: Path, capsys: pytest
     assert psd.psd_layers(str(tmp_path), recursive=True) == [f"{source}: base"]
     assert "skipped" in capsys.readouterr().err
     assert psd.psd_layers(str(link)) == [f"{link}: base"]
+
+
+@pytest.mark.parametrize("direct", [True, False])
+def test_psd_layers_when_folder_unreadable_then_report_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], direct: bool
+) -> None:
+    blocked = tmp_path / "blocked"
+    blocked.mkdir()
+    base = _png(tmp_path / "base.png", (2, 2), "red")
+    source = psd.psd_build(str(base), output=tmp_path / "visible.psd")
+    scandir = os.scandir
+
+    def deny(path: str | Path) -> Iterator[os.DirEntry[str]]:
+        if path in (blocked, str(blocked)):
+            raise PermissionError(errno.EACCES, "Permission denied", str(blocked))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", deny)
+    if direct:
+        with pytest.raises(PermissionError, match="blocked"):
+            psd.psd_layers(str(blocked))
+        return
+    monkeypatch.setattr(sys, "argv", ["twat-image", "psd-layers", str(tmp_path), "--recursive"])
+    with pytest.raises(SystemExit, match=r"^1$"):
+        main()
+    result = capsys.readouterr()
+    assert str(blocked) in result.err and "warning" in result.err.lower()
+    assert result.out.strip() == f"{source}: base", "readable files should still be listed"
+    cmd_psd_layers(argv=[str(tmp_path)])
+    assert capsys.readouterr().out.strip() == f"{source}: base", "the next invocation should succeed"
 
 
 def test_psd_when_extra_missing_then_names_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

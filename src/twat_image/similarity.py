@@ -7,8 +7,8 @@ import os
 import sys
 import tempfile
 from collections import defaultdict
-from collections.abc import Sequence
-from contextlib import suppress
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import numpy as np
@@ -68,6 +68,22 @@ def _occupied(target: Path, moves: dict[Path, Path]) -> bool:
     )
 
 
+@contextmanager
+def _reserve(target: Path) -> Iterator[None]:
+    """Claim the name exclusively, removing only our empty file if the move fails."""
+    fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    try:
+        yield
+    except BaseException:
+        # An interrupt can arrive after rename has replaced the reservation.
+        with suppress(OSError):
+            if os.path.samestat(os.fstat(fd), target.lstat()):
+                target.unlink()
+        raise
+    finally:
+        os.close(fd)
+
+
 def _rollback(steps: list[tuple[Path, Path, Path]]) -> None:
     """Undo placements before staging, leaving any new arrivals untouched."""
     blocked: set[Path] = set()
@@ -75,9 +91,8 @@ def _rollback(steps: list[tuple[Path, Path, Path]]) -> None:
         if original in blocked or not os.path.lexists(current):
             continue
         try:
-            if os.path.lexists(previous):
-                raise FileExistsError(previous)
-            os.rename(current, previous)
+            with _reserve(previous):
+                os.rename(current, previous)
         except (OSError, KeyboardInterrupt) as exc:
             if not os.path.lexists(current) and os.path.lexists(previous):
                 continue  # The undo succeeded just before the interrupt.
@@ -91,11 +106,10 @@ def _apply_moves(moves: dict[Path, Path]) -> None:
     steps: list[tuple[Path, Path, Path]] = []
 
     def move(original: Path, source: Path, target: Path) -> None:
-        if os.path.lexists(target):
-            raise FileExistsError(target)
-        # An interrupt can arrive immediately after the syscall succeeds.
-        steps.append((original, source, target))
-        os.rename(source, target)
+        with _reserve(target):
+            # An interrupt can arrive immediately after the syscall succeeds.
+            steps.append((original, source, target))
+            os.rename(source, target)
 
     try:
         for source in moves:

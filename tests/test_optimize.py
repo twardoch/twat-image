@@ -3,7 +3,9 @@ import os
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 
 import numpy as np
@@ -48,6 +50,22 @@ def test_optimize_when_inplace_then_original_replaced(tmp_path: Path) -> None:
     assert [p.name for p in tmp_path.iterdir()] == ["a.png"]
 
 
+def test_optimize_when_case_distinct_inputs_then_allow_inplace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    upper = _bloated(tmp_path / "A.png")
+    lower = tmp_path / "a.png"
+    if lower.exists():
+        # Model a second inode on case-insensitive test volumes.
+        other = _bloated(tmp_path / "other.png")
+        stat = os.stat
+        monkeypatch.setattr(os, "stat", lambda path, **kw: stat(other if path == lower else path, **kw))
+    else:
+        _bloated(lower)
+    assert not upper.samefile(lower)
+    assert len(optimize.optimize(upper, lower, inplace=True, dry_run=True)) == 2
+    with pytest.raises(ValueError, match="same output name"):
+        optimize.optimize(upper, lower, inplace=True, dry_run=True, jpeg=True)
+
+
 def test_optimize_when_dry_run_then_nothing_written(tmp_path: Path) -> None:
     source = _bloated(tmp_path / "a.png")
     optimize.optimize(source, dry_run=True)
@@ -83,6 +101,29 @@ def test_optimize_when_noisy_then_full_chroma_jpeg(tmp_path: Path) -> None:
     assert ImageFile.MAXBLOCK == previous, "Pillow settings must be restored"
     with Image.open(tmp_path / "noise-opt.jpg") as result:
         assert result.size == (256, 256) and JpegImagePlugin.get_sampling(result) == 0
+
+
+def test_jpeg_bytes_when_concurrent_then_restore_pillow_buffer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ImageFile, "MAXBLOCK", 65536)
+    first_save, second_save = Event(), Event()
+    save = Image.Image.save
+
+    def overlap(image: Image.Image, *args: object, **kwargs: object) -> None:
+        if image.width == 256:
+            first_save.set()
+            second_save.wait(0.5)  # A serialised encoder cannot enter until this save returns.
+        else:
+            second_save.set()
+            first.result(timeout=5)  # If saves overlap, let the first restore MAXBLOCK first.
+        save(image, *args, **kwargs)
+
+    monkeypatch.setattr(Image.Image, "save", overlap)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(optimize._jpeg_bytes, Image.new("RGB", (256, 256)), 80, strip=True)
+        assert first_save.wait(5), "the first encoder should reach Pillow"
+        assert optimize._jpeg_bytes(Image.new("RGB", (512, 512)), 80, strip=True)
+        assert first.result()
+    assert ImageFile.MAXBLOCK == 65536, "concurrent encoders must restore the original buffer size"
 
 
 def test_optimize_when_gray_becomes_rgb_then_omit_gray_profile(tmp_path: Path) -> None:

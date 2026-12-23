@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Callable, Collection, Iterator, Sequence
+from contextvars import ContextVar
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
@@ -19,6 +20,7 @@ from twat_image.pixels import copy_metadata, to_8bit
 ALPHA_SUFFIXES = (".png", ".webp", ".tif", ".tiff")
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif"})
 JPEG_QUALITY = 95
+scan_failed = ContextVar("scan_failed", default=False)
 
 Inputs = Sequence[str | Path]
 ColorValue = str | int | Sequence[int]
@@ -65,7 +67,16 @@ def folder_images(
     if recursive and exclude and path.samefile(exclude):
         msg = "recursive output must differ from the input folder"
         raise ValueError(msg)
-    for parent, directories, names in path.walk():
+
+    def on_error(error: OSError) -> None:
+        if not scanned_root:
+            raise error
+        print(f"Warning: skipped folder: {error}", file=sys.stderr)
+        scan_failed.set(True)
+
+    scanned_root = False
+    for parent, directories, names in path.walk(on_error=on_error):
+        scanned_root = True
         if recursive and exclude:
             directories[:] = [d for d in directories if not (parent / d).samefile(exclude)]
         for name in names:
@@ -237,13 +248,7 @@ def check_outputs(
     """Fail before writing anything if two results share a name or a file is in the way."""
     planned = [p.resolve() for p in outputs]
     folder = Path(root).expanduser().resolve() if root is not None else None
-    names = {str(p).casefold() for p in planned}
-    if len(names) != len(outputs):
-        msg = "several inputs map to the same output name"
-        raise ValueError(msg)
-    if any(str(parent).casefold() in names for p in planned for parent in p.parents):
-        msg = "a planned output file is also an output folder"
-        raise ValueError(msg)
+    new_names: set[str] = set()
     seen: set[tuple[int, int]] = set()
     for path, target in zip(outputs, planned, strict=True):
         if inplace and path in sources:
@@ -262,11 +267,20 @@ def check_outputs(
                 msg = f"several results map to the same output file: {path}"
                 raise ValueError(msg)
             seen.add(identity)
+        else:
+            name = str(target).casefold()
+            if name in new_names:
+                msg = "several inputs map to the same output name"
+                raise ValueError(msg)
+            new_names.add(name)
         for parent in path.parents:
             if os.path.lexists(parent):
                 if not parent.is_dir():
                     raise NotADirectoryError(parent)
                 break
+    if any(str(parent).casefold() in new_names and not parent.exists() for p in planned for parent in p.parents):
+        msg = "a planned output file is also an output folder"
+        raise ValueError(msg)
     return outputs
 
 

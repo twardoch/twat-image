@@ -290,6 +290,51 @@ def test_rename_when_placement_blocked_then_restore_source(tmp_path: Path, monke
     assert target.read_bytes() == b"bystander"
 
 
+@pytest.mark.parametrize("restore", [False, True])
+def test_rename_when_existence_check_is_stale_then_keep_new_arrival(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], restore: bool
+) -> None:
+    source = _solid(tmp_path / "source.png", 50)
+    target = tmp_path / "target.png"
+    arrival = source if restore else target
+    rename, lexists = os.rename, os.path.lexists
+
+    def race(src: Path, dst: Path) -> None:
+        rename(src, dst)
+        if src == source:
+            arrival.write_bytes(b"new arrival")
+            monkeypatch.setattr(os.path, "lexists", lambda path: path != arrival and lexists(path))
+            if restore:
+                raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, "rename", race)
+    with pytest.raises(KeyboardInterrupt if restore else FileExistsError):
+        similarity._rename([(source, target)], apply=True)
+    assert arrival.read_bytes() == b"new arrival", "a stale check must not allow replacement"
+    if restore:
+        [staged] = tmp_path.glob(".twat-*/source.png")
+        assert _level(staged) == 50 and str(staged) in capsys.readouterr().err
+    else:
+        assert _level(source) == 50
+
+
+def test_rename_when_syscall_fails_then_remove_reservation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _solid(tmp_path / "source.png", 50)
+    target = tmp_path / "target.png"
+    rename = os.rename
+
+    def fail(src: Path, dst: Path) -> None:
+        assert dst.read_bytes() == b"", "each move must own its destination before renaming"
+        if dst == target:
+            raise PermissionError(dst)
+        rename(src, dst)
+
+    monkeypatch.setattr(os, "rename", fail)
+    with pytest.raises(PermissionError):
+        similarity._rename([(source, target)], apply=True)
+    assert list(tmp_path.iterdir()) == [source] and _level(source) == 50
+
+
 def test_rename_when_restore_blocked_then_reports_recovery_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
