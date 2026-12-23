@@ -3,16 +3,16 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image
 
 from twat_image.alpha import alpha_from_diff
 from twat_image.color import normalize_image
 from twat_image.geometry import crop_image, outcrop_image
 from twat_image.scale import scale_image
+from twat_image.similarity import find_duplicate_images, image_fingerprint
 
 
 @dataclass(frozen=True)
@@ -38,15 +38,6 @@ def convert_image(input_path: str | Path, output_path: str | Path, *, fmt: str |
     return target
 
 
-def image_fingerprint(image: Image.Image, *, size: int = 8) -> str:
-    """Compute a small average-hash fingerprint for duplicate grouping."""
-    gray = ImageOps.grayscale(image).resize((size, size), Image.Resampling.BILINEAR)
-    values = list(gray.tobytes())
-    avg = sum(values) / len(values)
-    bits = "".join("1" if value >= avg else "0" for value in values)
-    return f"{int(bits, 2):0{size * size // 4}x}"
-
-
 def read_image_metadata(path: str | Path) -> ImageMetadata:
     """Read image dimensions, format, mode, and perceptual fingerprint."""
     image_path = Path(path)
@@ -59,15 +50,6 @@ def read_image_metadata(path: str | Path) -> ImageMetadata:
             format=im.format,
             fingerprint=image_fingerprint(im),
         )
-
-
-def find_duplicate_images(paths: list[str | Path]) -> dict[str, list[Path]]:
-    """Group visually identical or near-identical images by average hash."""
-    groups: dict[str, list[Path]] = defaultdict(list)
-    for path in paths:
-        metadata = read_image_metadata(path)
-        groups[metadata.fingerprint].append(metadata.path)
-    return {fingerprint: items for fingerprint, items in groups.items() if len(items) > 1}
 
 
 __all__ = [
