@@ -143,7 +143,7 @@ def test_scanify_when_explicit_output_then_respects_folder_and_format(tmp_path: 
 
 def test_genai_when_unavailable_then_both_name_extra(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "twat_genai", None)
-    for call in (lambda: genai.generate_image("prompt"), lambda: genai.edit_image("prompt", "image.png")):
+    for call in (lambda: genai.generate_image("prompt"), lambda: genai.edit_image("image.png", "prompt")):
         with pytest.raises(RuntimeError, match=r"twat-image\[genai\]"):
             call()
 

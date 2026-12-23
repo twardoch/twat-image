@@ -31,8 +31,8 @@ twat-image gray2alpha logo.jpg logo.png --color black
 
 ### Common options
 
-Use full option names such as `--output`. Only help has a short form (`-h`). Help, unknown options
-and repeated options stop before execution. Paths such as `2024_01` keep their spelling.
+Use full option names such as `--output`. Only help has a short form (`-h`). Help and repeated options
+stop before execution. Only `generate` and `edit` accept extra backend options. Paths such as `2024_01` keep their spelling.
 
 Batch verbs take files or folders. Without `--output` the result goes next to each input with a tag in its name
 (`photo-crop.jpg`). `--output` is a file name for a single input, otherwise a folder. Nothing is overwritten unless
@@ -92,7 +92,9 @@ with broader permissions than the PNG. Use a stricter umask if needed.
 | `proxy-split` | make a small proxy | `--width 25%` |
 | `proxy-delta ORIGINAL EDITED` | what changed on the proxy | `--refine`, repeat split `--width` or `--height` to check the edited size |
 | `proxy-merge ORIGINAL DELTA` | apply the change at full size | `--refined`, `--command "tool %i %o"` |
-| `genai generate\|edit` | hand over to `twat-genai` | `--output-dir` |
+| `generate` / `edit IMAGE...` | create or edit images | `--prompt --backend --model --output --dry-run` |
+| `backends` / `models BACKEND` | list image backends or model IDs | |
+| `query BACKEND JOB_ID` | check once and save finished images | `--output --overwrite` |
 
 Every command also exists as `twat-image-<command>`.
 
@@ -105,7 +107,7 @@ Every command also exists as `twat-image-<command>`.
 | `optimize` | `optimize` without external binaries (`pngquant`, `optipng`, `pngcrush` are used when installed) |
 | `psd` | `psd-build`, `psd-layers` |
 | `macos` | `rmbg`, `mask`, `unibg` |
-| `genai` | `genai generate`, `genai edit` |
+| `genai` | `generate`, `edit`, `backends`, `models`, `query` |
 | `all` | all of the above |
 
 ## Python API
@@ -124,9 +126,33 @@ repalette(image, parse_palette("102030-d04020-f0e0c0")).save("logo-3c.png")
 Each command lives in a module of the same theme: `geometry`, `scale`, `dpi`, `alpha`, `color`, `printing`,
 `scanify`, `similarity`, `optimize`, `background`, `psd`, `proxy`.
 
-## AI image boundary
+## Generate and edit images
 
-`twat-image` contains no provider clients. `generate_image()` and `edit_image()` are thin adapters to `twat_genai`.
+Install `twat-image[genai]` and choose an image backend. The default is `TWAT_IMAGE_BACKEND` or
+`gemini`. An explicit `--backend` takes precedence. Configure credentials as described by `twat-genai`.
+
+```bash
+twat-image backends
+twat-image models gemini
+twat-image generate --prompt "fog over a lake" --output lake.png --dry-run
+twat-image edit lake.png light.jpg --prompt "match the lighting" --relight=true --output dawn.png --dry-run
+```
+
+`--dry-run` validates the request and previews the prompt and common options. It omits input URLs
+and custom option values. Remove it to submit a job, which can cost credits. Each edit input is a
+separate path or URL. Use `--negative-prompt`, `--size`, `--ratio`, `--seed` and `--n` where supported.
+Extra options such as `--relight` pass through to the backend.
+
+Saved paths and listings go to stdout, one per line. Previews and diagnostics go to stderr.
+If a job is still running and no files were saved, the command exits with status 1. Run the
+printed command with the full job ID to check again without resubmitting.
+
+```bash
+twat-image query fal 't2i:fal-ai/flux-lora/REQUEST_ID' --output results/
+```
+
+In Python, `twat_image.generate_image(prompt, **params)` and `twat_image.edit_image(images, prompt, **params)`
+return the `twat_genai` result with `files` and any `job_id`.
 
 ## Development
 

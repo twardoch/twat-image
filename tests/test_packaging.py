@@ -31,6 +31,12 @@ def test_all_extra_covers_every_extra() -> None:
     assert extras["all"] == [f"twat-image[{','.join(sorted(wanted))}]"]
 
 
+def test_image_generation_entry_points_and_extra() -> None:
+    assert {"generate", "edit", "backends", "models", "query"} <= COMMANDS.keys()
+    assert "genai" not in COMMANDS
+    assert PROJECT["optional-dependencies"]["genai"] == ["twat-genai[all]>=3.0.0"]
+
+
 def _python(code: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
 

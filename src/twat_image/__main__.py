@@ -12,6 +12,7 @@ from twat_image.alpha import flatten, gray, matte
 from twat_image.background import mask, rmbg, unibg
 from twat_image.color import colormatch, normalize, repalette_files
 from twat_image.dpi import dpi
+from twat_image.genai import backends, edit, generate, models, query
 from twat_image.geometry import border, crop, outcrop, quart, resize_canvas
 from twat_image.gray2alpha import gray2alpha
 from twat_image.operations import convert, info
@@ -28,26 +29,6 @@ def _version() -> str:
     """Print the installed version of twat-image."""
     return __version__
 
-
-# Genai functions use lazy imports — twat_genai is an optional dependency.
-def _genai_generate(prompt: str, *, output_dir: str = "generated_images") -> None:
-    """Generate an image via the configured twat_genai backend."""
-    from twat_image.genai import generate_image  # noqa: PLC0415
-
-    generate_image(prompt, output_dir=output_dir)
-
-
-def _genai_edit(prompt: str, input_image: str, *, output_dir: str = "generated_images") -> None:
-    """Edit an existing image via twat_genai image-to-image support."""
-    from twat_image.genai import edit_image  # noqa: PLC0415
-
-    edit_image(prompt, input_image, output_dir=output_dir)
-
-
-GENAI_COMMANDS = {
-    "generate": _genai_generate,
-    "edit": _genai_edit,
-}
 
 COMMANDS: dict[str, object] = {
     "version": _version,
@@ -82,7 +63,11 @@ COMMANDS: dict[str, object] = {
     "proxy-split": proxy_split,
     "proxy-delta": proxy_delta,
     "proxy-merge": proxy_merge,
-    "genai": GENAI_COMMANDS,
+    "generate": generate,
+    "edit": edit,
+    "backends": backends,
+    "models": models,
+    "query": query,
 }
 
 

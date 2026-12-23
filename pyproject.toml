@@ -74,7 +74,11 @@ twat-image-psd-layers = "twat_image.__main__:cmd_psd_layers"
 twat-image-proxy-split = "twat_image.__main__:cmd_proxy_split"
 twat-image-proxy-delta = "twat_image.__main__:cmd_proxy_delta"
 twat-image-proxy-merge = "twat_image.__main__:cmd_proxy_merge"
-twat-image-genai = "twat_image.__main__:cmd_genai"
+twat-image-generate = "twat_image.__main__:cmd_generate"
+twat-image-edit = "twat_image.__main__:cmd_edit"
+twat-image-backends = "twat_image.__main__:cmd_backends"
+twat-image-models = "twat_image.__main__:cmd_models"
+twat-image-query = "twat_image.__main__:cmd_query"
 
 # Version configuration using VCS (Git)
 [tool.hatch.version]
@@ -238,7 +242,7 @@ exclude_lines = ["no cov", "if __name__ == .__main__.:", "if TYPE_CHECKING:"]
 
 # Optional dependencies
 [project.optional-dependencies]
-genai = ["twat-genai"]
+genai = ["twat-genai[all]>=3.0.0"]
 color = ["scikit-image", "scipy"]
 optimize = ["pyoxipng"]
 psd = ["psd-tools>=1.28"]

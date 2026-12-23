@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [3.0.0]
 
 ### Added
+- `generate`, `edit`, `backends`, `models` and `query` commands and standalone scripts use
+  `twat-genai[all]>=3.0.0` through the `genai` or `all` extra. Generation supports dry runs and
+  prints saved paths to stdout. Pending jobs print a collection command on stderr.
+  All 490 tests passed offline, including a second run with the local `twat_genai` checkout.
+  Both generation and editing passed dry runs with network access blocked.
 - Batch verbs for files or folders: `recanvas`, `border`, `quart`, `dpi`, `gray`, `matte`, `flatten`, `repalette`,
   `colormatch`, `halftone`, `colsep`, `scanify`, `dedup`, `sort`, `rename-match`, `optimize`, `rmbg`, `mask`,
   `unibg`, `psd-build`, `psd-layers`, `proxy-split`, `proxy-delta`, `proxy-merge`.
@@ -23,8 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   converted files is 1024 pixels. Set `--max-width` to change it. Originals stay in place.
 
 ### Changed
+- Replace `genai generate` and `genai edit` with `generate` and `edit IMAGE...`. Use `--output`
+  in place of `--output-dir`. Python callers use `edit_image(images, prompt, ...)`.
 - Python 3.12 or later and `twat>=3.0.0`. The host validates arguments before dispatch. Help never runs
-  the command. Unknown, repeated and abbreviated options exit with status 2. Use full names such as
+  the command. Repeated options exit with status 2. Only `generate` and `edit` forward extra backend options. Use full names such as
   `--output`. Paths and prompts stay literal, including `2024_01`. Use `--` before literal arguments.
 - `scale`, `crop`, `outcrop`, `normalize` and `convert` now take `INPUTS...` and `--output` instead of
   `INPUT OUTPUT`; `crop` takes `--box L,T,R,B` instead of four positionals.
