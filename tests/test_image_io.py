@@ -24,6 +24,7 @@ def write(request: pytest.FixtureRequest) -> Callable:
     return partial(writer, data)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no umask-controlled owner-only mode")
 def test_writers_when_private_then_keep_mode(tmp_path: Path, write: Callable) -> None:
     target = tmp_path / "out.png"
     previous = os.umask(0o077)

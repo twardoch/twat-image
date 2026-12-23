@@ -50,6 +50,7 @@ def test_optimize_when_inplace_then_original_replaced(tmp_path: Path) -> None:
     assert [p.name for p in tmp_path.iterdir()] == ["a.png"]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows paths that differ only in case are the same path")
 def test_optimize_when_case_distinct_inputs_then_allow_inplace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     upper = _bloated(tmp_path / "A.png")
     lower = tmp_path / "a.png"
@@ -291,10 +292,11 @@ def test_optimize_when_high_depth_resize_then_preserve_samples_and_mode(tmp_path
     image.save(source)
     expected = image.resize((2, 1), Image.Resampling.LANCZOS)
     source.chmod(0o600)
+    mode = source.stat().st_mode & 0o777  # Windows keeps only read-only
     optimize.optimize(source, max_width=2, inplace=True)
     with Image.open(source) as result:
         assert result.mode == "I;16" and np.array_equal(np.asarray(result), np.asarray(expected))
-    assert source.stat().st_mode & 0o777 == 0o600
+    assert source.stat().st_mode & 0o777 == mode
 
 
 def test_optimize_when_recursive_then_exclude_output(tmp_path: Path) -> None:
@@ -364,7 +366,13 @@ def test_optimize_when_file_would_be_output_parent_then_nothing_written(tmp_path
     assert not output.exists()
 
 
-@pytest.mark.parametrize("mode", [0o600, 0o444])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        pytest.param(0o600, marks=pytest.mark.skipif(os.name == "nt", reason="Windows has no owner-only mode")),
+        0o444,
+    ],
+)
 def test_inplace_jpeg_when_private_then_permissions_cannot_widen(tmp_path: Path, mode: int) -> None:
     source = _noise(tmp_path / "a.png")
     source.chmod(mode)
