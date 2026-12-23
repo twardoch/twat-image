@@ -1,6 +1,8 @@
 # this_file: tests/test_background.py
+import io
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from PIL import Image
@@ -66,3 +68,19 @@ def test_vision_mask_when_not_installed_then_names_extra(tmp_path: Path, monkeyp
     _scene().save(tmp_path / "a.png")
     with pytest.raises(ImportError, match=r"twat-image\[macos\]"):
         background.rmbg(tmp_path / "a.png")
+
+
+def test_vision_mask_passes_no_options_and_resizes_mask(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real framework rejects an empty options dict, so the handler must get None."""
+    encoded = io.BytesIO()
+    Image.new("L", (5, 5), 255).save(encoded, format="PNG")
+    fakes = {name: MagicMock() for name in ("Vision", "AppKit", "Quartz", "Foundation")}
+    for name, module in fakes.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    handler = fakes["Vision"].VNImageRequestHandler.alloc.return_value.initWithData_options_
+    handler.return_value.performRequests_error_.return_value = (True, None)
+    bitmap = fakes["AppKit"].NSBitmapImageRep.alloc.return_value.initWithCGImage_.return_value
+    bitmap.representationUsingType_properties_.return_value = encoded.getvalue()
+    mask = background.vision_mask(_scene())
+    assert mask.size == (10, 10) and mask.getextrema() == (255, 255)
+    assert handler.call_args.args[1] is None

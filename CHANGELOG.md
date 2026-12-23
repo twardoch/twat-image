@@ -27,9 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 - The `image_alpha_utils` import alias and the `imagealpha` script.
+- The `upload` extra and the `twat`/`twat-fs` requirements of `all`; no code here used them.
 
 ### Fixed
 - The benchmark tests now have their `pytest-benchmark` fixture.
+- `convert` and `gray2alpha` no longer overwrite existing files silently.
 
 ## [Unreleased]
 

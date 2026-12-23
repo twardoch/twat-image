@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import io
-import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -16,28 +15,29 @@ from twat_image.files import ColorValue, coerce_color, expand_inputs, load_image
 
 def vision_mask(image: Image.Image) -> Image.Image:
     """Foreground mask of ``image`` from Apple's Vision framework (macOS 14+, on device)."""
-    vision, appkit, quartz = (require(name, "macos") for name in ("Vision", "AppKit", "Quartz"))
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder, "input.png")
-        image.save(path)
-        loaded = appkit.NSImage.alloc().initWithContentsOfFile_(str(path))
-        cg_image = loaded.CGImageForProposedRect_context_hints_(None, None, None)[0]
-        request = vision.VNGenerateForegroundInstanceMaskRequest.alloc().init()
-        handler = vision.VNImageRequestHandler.alloc().initWithCGImage_options_(cg_image, {})
-        success, error = handler.performRequests_error_([request], None)
-        if not success or not request.results():
-            msg = f"Vision found no subject: {error or 'no mask returned'}"
-            raise RuntimeError(msg)
-        result = request.results()[0]
-        buffer = result.generateScaledMaskForImageForInstances_fromRequestHandler_error_(
-            result.allInstances(), handler, None
-        )
-        buffer = buffer[0] if isinstance(buffer, tuple) else buffer
-        ci_image = quartz.CIImage.imageWithCVPixelBuffer_(buffer)
-        context = quartz.CIContext.contextWithOptions_(None)
-        cg_mask = context.createCGImage_fromRect_(ci_image, ci_image.extent())
-        bitmap = appkit.NSBitmapImageRep.alloc().initWithCGImage_(cg_mask)
-        png = bitmap.representationUsingType_properties_(appkit.NSBitmapImageFileTypePNG, None)
+    names = ("Vision", "AppKit", "Quartz", "Foundation")
+    vision, appkit, quartz, foundation = (require(name, "macos") for name in names)
+    encoded = io.BytesIO()
+    image.save(encoded, format="PNG")
+    data = encoded.getvalue()
+    ns_data = foundation.NSData.dataWithBytes_length_(data, len(data))
+    request = vision.VNGenerateForegroundInstanceMaskRequest.alloc().init()
+    # options must be None: an empty dict raises NSInvalidArgumentException
+    handler = vision.VNImageRequestHandler.alloc().initWithData_options_(ns_data, None)
+    success, error = handler.performRequests_error_([request], None)
+    if not success or not request.results():
+        msg = f"Vision found no subject: {error or 'no mask returned'}"
+        raise RuntimeError(msg)
+    result = request.results()[0]
+    buffer = result.generateScaledMaskForImageForInstances_fromRequestHandler_error_(
+        result.allInstances(), handler, None
+    )
+    buffer = buffer[0] if isinstance(buffer, tuple) else buffer
+    ci_image = quartz.CIImage.imageWithCVPixelBuffer_(buffer)
+    context = quartz.CIContext.contextWithOptions_(None)
+    cg_mask = context.createCGImage_fromRect_(ci_image, ci_image.extent())
+    bitmap = appkit.NSBitmapImageRep.alloc().initWithCGImage_(cg_mask)
+    png = bitmap.representationUsingType_properties_(appkit.NSBitmapImageFileTypePNG, None)
     mask = Image.open(io.BytesIO(bytes(png))).convert("L")
     return mask if mask.size == image.size else mask.resize(image.size, Image.Resampling.LANCZOS)
 
