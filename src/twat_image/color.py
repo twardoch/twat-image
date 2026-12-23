@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import colorsys
+import itertools
 import math
 from collections.abc import Sequence
 from pathlib import Path
@@ -87,7 +88,7 @@ def _keep_value(pixels: np.ndarray, palette_hsv: np.ndarray) -> np.ndarray:
         hue = np.abs(part[:, None, 0] - palette_hsv[None, :, 0])
         distance = np.minimum(hue, 1 - hue) * 0.7 + np.abs(part[:, None, 1] - palette_hsv[None, :, 1]) * 0.3
         for offset, index in enumerate(distance.argmin(axis=1)):
-            h, s, v = part[offset]
+            _, s, v = part[offset]
             new_h, new_s = palette_hsv[index, :2]
             rgb = (v, v, v) if s == 0 else colorsys.hsv_to_rgb(new_h, new_s, v)
             result[start + offset] = [int(c * 255 + 1e-6) for c in rgb]
@@ -100,7 +101,7 @@ def _nearest_lab(pixels: np.ndarray, palette: Sequence[RGB], steps: int) -> np.n
     colors = np.array(palette, dtype=np.uint8)
     lab = skcolor.rgb2lab(colors[None] / 255.0)[0]
     if steps:
-        blend = [a + (b - a) * j / steps for a, b in zip(lab[:-1], lab[1:], strict=True) for j in range(steps)]
+        blend = [a + (b - a) * j / steps for a, b in itertools.pairwise(lab) for j in range(steps)]
         lab = np.array([*blend, lab[-1]])
         colors = np.round(np.clip(skcolor.lab2rgb(lab[None])[0], 0, 1) * 255).astype(np.uint8)
     unique, inverse = np.unique(pixels, axis=0, return_inverse=True)

@@ -19,6 +19,7 @@ from twat_image.operations import (
     read_image_metadata,
 )
 
+from twat_image.printing import colsep, halftone
 from twat_image.scale import scale
 
 
@@ -72,6 +73,8 @@ COMMANDS: dict[str, object] = {
     "info": _info,
     "scale": scale,
     "dpi": dpi,
+    "halftone": halftone,
+    "colsep": colsep,
     "gray": gray,
     "matte": matte,
     "flatten": flatten,
@@ -167,6 +170,16 @@ def cmd_repalette() -> None:
 def cmd_colormatch() -> None:
     """Entry point for twat-image-colormatch."""
     fire.Fire(colormatch, name="twat-image-colormatch")
+
+
+def cmd_halftone() -> None:
+    """Entry point for twat-image-halftone."""
+    fire.Fire(halftone, name="twat-image-halftone")
+
+
+def cmd_colsep() -> None:
+    """Entry point for twat-image-colsep."""
+    fire.Fire(colsep, name="twat-image-colsep")
 
 
 def cmd_normalize() -> None:

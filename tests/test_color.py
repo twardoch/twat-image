@@ -60,7 +60,7 @@ def test_normalize_image_when_rgba_then_alpha_untouched() -> None:
 def test_match_colors_when_reference_is_red_then_source_turns_reddish() -> None:
     rng = np.random.default_rng(0)
     source = Image.fromarray(rng.integers(60, 180, (16, 16, 3), dtype=np.uint8))
-    reference = Image.fromarray((rng.integers(0, 60, (16, 16, 3)) + [180, 40, 40]).astype(np.uint8))
+    reference = Image.fromarray((rng.integers(0, 60, (16, 16, 3)) + np.array([180, 40, 40])).astype(np.uint8))
     mean = np.asarray(color.match_colors(source, reference)).reshape(-1, 3).mean(axis=0)
     assert mean[0] > mean[1] + 80
 
