@@ -19,6 +19,7 @@ from twat_image.operations import (
     read_image_metadata,
 )
 
+from twat_image.optimize import optimize
 from twat_image.printing import colsep, halftone
 from twat_image.scale import scale
 from twat_image.scanify import scanify
@@ -75,6 +76,7 @@ COMMANDS: dict[str, object] = {
     "info": _info,
     "scale": scale,
     "dpi": dpi,
+    "optimize": optimize,
     "dedup": dedup,
     "sort": sort,
     "rename-match": rename_match,
@@ -206,6 +208,11 @@ def cmd_sort() -> None:
 def cmd_rename_match() -> None:
     """Entry point for twat-image-rename-match."""
     fire.Fire(rename_match, name="twat-image-rename-match")
+
+
+def cmd_optimize() -> None:
+    """Entry point for twat-image-optimize."""
+    fire.Fire(optimize, name="twat-image-optimize")
 
 
 def cmd_normalize() -> None:

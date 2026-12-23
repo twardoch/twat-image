@@ -149,3 +149,20 @@ def require(module: str, extra: str) -> ModuleType:
     except ImportError as exc:
         msg = f"{module} is not available; install it with: pip install 'twat-image[{extra}]'"
         raise ImportError(msg) from exc
+
+
+def write_bytes(data: bytes, path: str | Path, *, overwrite: bool = False) -> Path:
+    """Write bytes through a temporary file, then rename; never clobber without overwrite."""
+    target = Path(path)
+    check_free(target, overwrite=overwrite)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(dir=target.parent, prefix=".twat-", suffix=target.suffix)
+    temp = Path(name)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        temp.chmod(0o644)
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+    return target

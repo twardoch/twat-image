@@ -64,6 +64,7 @@ twat-image-scanify = "twat_image.__main__:cmd_scanify"
 twat-image-dedup = "twat_image.__main__:cmd_dedup"
 twat-image-sort = "twat_image.__main__:cmd_sort"
 twat-image-rename-match = "twat_image.__main__:cmd_rename_match"
+twat-image-optimize = "twat_image.__main__:cmd_optimize"
 twat-image-normalize = "twat_image.__main__:cmd_normalize"
 twat-image-genai = "twat_image.__main__:cmd_genai"
 
@@ -97,7 +98,7 @@ lint = ["ruff check src/twat_image tests", "ruff format src/twat_image tests"]
 
 [tool.hatch.envs.hatch-test]
 extra-dependencies = ["pytest-benchmark"]
-features = ["color", "scale"]
+features = ["color", "optimize", "scale"]
 
 # Python version matrix for testing
 [[tool.hatch.envs.all.matrix]]
@@ -204,7 +205,7 @@ warn_no_return = true
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = ["fire", "webcolors", "cv2", "wand.*", "skimage.*", "scipy.*"]
+module = ["fire", "webcolors", "cv2", "wand.*", "skimage.*", "scipy.*", "oxipng"]
 ignore_missing_imports = true
 
 # Coverage.py configuration for test coverage
@@ -226,8 +227,9 @@ exclude_lines = ["no cov", "if __name__ == .__main__.:", "if TYPE_CHECKING:"]
 [project.optional-dependencies]
 genai = ["twat-genai"]
 color = ["scikit-image", "scipy"]
+optimize = ["pyoxipng"]
 scale = ["opencv-python-headless", "wand"]
 test = ["pytest>=8.3.4", "pytest-cov>=6.0.0", "pytest-xdist>=3.6.1", "pytest-benchmark>=5.1.0"]
 dev = ["pre-commit>=4.1.0", "ruff>=0.9.6", "mypy>=1.15.0"]
 docs = ["mkdocs>=1.6.0", "mkdocs-material>=9.5.0", "mkdocstrings[python]>=0.27.0"]
-all = ["twat-image[color,genai,scale]"]
+all = ["twat-image[color,genai,optimize,scale]"]
