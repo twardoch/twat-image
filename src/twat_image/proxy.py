@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from twat_image.files import expand_inputs, load_image, plan_outputs, save_image
+from twat_image.files import check_outputs, expand_inputs, load_image, plan_outputs, save_image
 
 # a delta image stores "no change" as 127
 NEUTRAL = 127
@@ -124,11 +124,15 @@ def proxy_delta(
     overwrite: bool = False,
 ) -> list[str]:
     """From the original and the edited proxy, write ``<stem>_delta.png`` (and a ``--refine`` residual)."""
-    [target] = plan_outputs([Path(str(original))], output, "delta", ext="png", overwrite=overwrite, joiner="_")
+    [target] = plan_outputs(
+        [Path(str(original))], output, "delta", ext="png", overwrite=overwrite, joiner="_", protect=[processed]
+    )
+    residual = target.with_name(f"{target.stem}_refined.png")
+    if refine:
+        check_outputs([residual], [original, processed], overwrite=overwrite)
     full, edited = load_image(str(original)), load_image(str(processed))
     written = [str(save_image(delta_image(full, edited), target, overwrite=overwrite))]
     if refine:
-        residual = target.with_name(f"{target.stem}_refined.png")
         written.append(str(save_image(refine_image(full, edited), residual, overwrite=overwrite)))
     return written
 
@@ -149,7 +153,15 @@ def proxy_merge(
     if command and not ("%i" in command and "%o" in command):
         msg = "--command needs both %i (input) and %o (output)"
         raise ValueError(msg)
-    [target] = plan_outputs([Path(str(original))], output, "merged", ext="png", overwrite=overwrite, joiner="_")
+    [target] = plan_outputs(
+        [Path(str(original))],
+        output,
+        "merged",
+        ext="png",
+        overwrite=overwrite,
+        joiner="_",
+        protect=[path for path in (delta, refined) if path],
+    )
     deltas = [load_image(str(path)) for path in (delta, refined) if path]
     result = apply_delta(load_image(str(original)), *deltas, command=command)
     return str(save_image(result, target, overwrite=overwrite))

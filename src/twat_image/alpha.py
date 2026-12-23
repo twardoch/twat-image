@@ -107,7 +107,7 @@ def gray(
 
 def matte(white: str, black: str, *, output: str | Path | None = None, overwrite: bool = False) -> str:
     """Difference matting: build an RGBA PNG from the same subject shot on white and on black."""
-    [target] = plan_outputs([Path(str(white))], output, "alpha", ext="png", overwrite=overwrite)
+    [target] = plan_outputs([Path(str(white))], output, "alpha", ext="png", overwrite=overwrite, protect=[black])
     result = matte_from_backgrounds(load_image(str(white)), load_image(str(black)))
     return str(save_image(result, target, overwrite=overwrite))
 

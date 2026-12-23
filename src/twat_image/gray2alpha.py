@@ -329,6 +329,8 @@ def gray2alpha(
             gray2alpha(source, target, color, white_point, black_point, negative=negative, overwrite=overwrite)
         return
     if str(output_path) != "-":
+        if str(input_path) != "-":
+            files.refuse_inputs([output_path], [input_path])
         files.check_free(Path(output_path), overwrite=overwrite)
     # Exceptions will be caught and reported by `fire` at the CLI level.
     with open_image(input_path) as img:

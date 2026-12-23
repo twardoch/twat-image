@@ -124,6 +124,7 @@ def scanify(
                 for src in sources
                 for n in range(1, mix + 1)
             ],
+            sources,
             overwrite=overwrite,
         )
     else:

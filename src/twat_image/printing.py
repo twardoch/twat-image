@@ -231,7 +231,7 @@ def colsep(
         ext = source.suffix if keeps_alpha or not (alpha or alphaneg) else ".png"
         folder = Path(str(output) if output else source.parent)
         names += [folder / f"{source.stem}_{plate}{ext}" for plate in plate_names(mode, targets, num)]
-    remaining = iter(check_outputs(names, overwrite=overwrite))
+    remaining = iter(check_outputs(names, sources, overwrite=overwrite))
     written: list[str] = []
     for source in sources:
         plates = separations(

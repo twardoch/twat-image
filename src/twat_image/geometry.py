@@ -209,6 +209,7 @@ def quart(*inputs: str, output: str | Path | None = None, overwrite: bool = Fals
     sources = expand_inputs(inputs)
     targets = check_outputs(
         [Path(str(output) if output else src.parent) / f"{src.stem}-{n}.png" for src in sources for n in range(1, 5)],
+        sources,
         overwrite=overwrite,
     )
     written: list[str] = []

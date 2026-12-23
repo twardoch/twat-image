@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from twat_image.files import check_free, expand_inputs, load_image, require, write_bytes
+from twat_image.files import check_free, expand_inputs, load_image, refuse_inputs, require, write_bytes
 
 LayerSpec = str | Sequence[object]
 PSD_SUFFIXES = (".psd", ".psb")
@@ -63,6 +63,7 @@ def psd_build(
     target = Path(str(output)) if output else Path(f"{Path(specs[0][0]).stem}-layers.psd")
     if target.suffix.lower() not in PSD_SUFFIXES:
         target = target.with_name(f"{target.name}.psd")
+    refuse_inputs([target], [spec[0] for spec in specs])
     check_free(target, overwrite=overwrite)
     images: list[Image.Image] = [load_image(spec[0]).convert("RGBA") for spec in specs]
     width, height = canvas_size([image.size for image in images], size)

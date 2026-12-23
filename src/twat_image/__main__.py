@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
+import functools
+import inspect
 from collections.abc import Callable
+from typing import Any
 
 import fire
 
@@ -44,7 +47,7 @@ def _genai_edit(prompt: str, input_image: str, *, output_dir: str = "generated_i
     edit_image(prompt, input_image, output_dir=output_dir)
 
 
-GENAI_COMMANDS: dict[str, object] = {
+GENAI_COMMANDS: dict[str, Any] = {
     "generate": _genai_generate,
     "edit": _genai_edit,
 }
@@ -85,6 +88,35 @@ COMMANDS: dict[str, object] = {
     "proxy-merge": proxy_merge,
     "genai": GENAI_COMMANDS,
 }
+
+
+def _to_bool(name: str, value: object) -> bool:
+    if isinstance(value, bool):
+        return value
+    text = str(value).lower()
+    if text in ("true", "false"):
+        return text == "true"
+    msg = f"--{name} takes true or false, got {value!r}"
+    raise ValueError(msg)
+
+
+def _strict_booleans(command: Callable[..., object]) -> Callable[..., object]:
+    """Fire hands ``--flag=false`` over as a truthy string; convert or reject before the call."""
+    signature = inspect.signature(command)
+    flags = {name for name, parameter in signature.parameters.items() if parameter.annotation == "bool"}
+    if not flags:
+        return command
+
+    @functools.wraps(command)
+    def checked(*args: object, **kwargs: object) -> object:
+        kwargs.update({name: _to_bool(name, kwargs[name]) for name in flags & kwargs.keys()})
+        return command(*args, **kwargs)
+
+    checked.__signature__ = signature  # type: ignore[attr-defined]
+    return checked
+
+
+COMMANDS.update({name: _strict_booleans(command) for name, command in COMMANDS.items() if callable(command)})
 
 
 def main() -> None:

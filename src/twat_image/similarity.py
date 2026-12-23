@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
@@ -48,13 +49,22 @@ def similarity_order(paths: Sequence[Path], *, size: int = 128) -> list[Path]:
     return [paths[i] for i in order]
 
 
+def _occupied(target: Path, moves: dict[Path, Path]) -> bool:
+    """True when something that is not about to move away holds ``target``'s name."""
+    if not target.exists():
+        return False
+    if target.name in os.listdir(target.parent):
+        return target not in moves
+    # a case-only alias on a case-insensitive disk: free if it is one of the files being moved
+    return not any(os.path.samefile(target, source) for source in moves)
+
+
 def _rename(mapping: list[tuple[Path, Path]], *, apply: bool) -> list[str]:
     """Rename a batch without ever overwriting; swaps and chains within the batch are fine."""
     moves = {source: target for source, target in mapping if source != target}
     skipped: list[tuple[Path, Path]] = []
     while True:
-        leaving = {source.name.lower() for source in moves}
-        blocked = [s for s, t in moves.items() if t.exists() and t.name.lower() not in leaving]
+        blocked = [s for s, t in moves.items() if _occupied(t, moves)]
         if not blocked:
             break
         skipped += [(source, moves.pop(source)) for source in blocked]
@@ -77,8 +87,11 @@ def dedup(*inputs: str, apply: bool = False) -> list[str]:
     for group in find_duplicate_images(list(expand_inputs(inputs))).values():
         keep, *extra = sorted(group, key=lambda path: path.stat().st_size, reverse=True)
         for path in extra:
+            if os.path.samefile(path, keep):  # hard link, symlink or case alias: one file, not two
+                report.append(f"kept {path} (same file as {keep.name})")
+                continue
             if apply:
-                path.unlink()
+                path.unlink(missing_ok=True)
             report.append(f"{'deleted' if apply else 'would delete'} {path} (keeps {keep.name})")
     return report
 

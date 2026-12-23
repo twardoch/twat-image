@@ -194,4 +194,4 @@ def colormatch(*inputs: str, reference: str, output: str | Path | None = None, o
     def transform(image: Image.Image) -> Image.Image:
         return match_colors(image, wanted)
 
-    return run_batch(inputs, output, "colormatch", transform, overwrite=overwrite)
+    return run_batch(inputs, output, "colormatch", transform, overwrite=overwrite, protect=[str(reference)])

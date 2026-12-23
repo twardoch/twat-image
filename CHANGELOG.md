@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - The benchmark tests now have their `pytest-benchmark` fixture.
 - `convert` and `gray2alpha` no longer overwrite existing files silently.
+- Boolean options take `true` or `false` only, so `--apply=false` and `--overwrite=false` mean false.
+- An output that is one of the inputs (path, symlink or hard link) is refused, even with `--overwrite`.
+- `dedup` never deletes a second name of the file it keeps.
 
 ## [Unreleased]
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from twat_image.files import expand_inputs, plan_outputs, save_image
+from twat_image.files import expand_inputs, plan_outputs, refuse_inputs, save_image
 
 DEFAULT_DPI = 72
 DPI_FORMATS = frozenset({"JPEG", "PNG", "TIFF", "BMP"})
@@ -35,6 +35,7 @@ def set_dpi(source: str | Path, target: str | Path, value: float, *, overwrite: 
     if value <= 0:
         msg = "dpi must be positive"
         raise ValueError(msg)
+    refuse_inputs([target], [source])
     with _open_capable(Path(source)) as image:
         options: dict[str, object] = {"format": image.format, "dpi": (float(value), float(value))}
         if "icc_profile" in image.info:

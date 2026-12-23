@@ -79,6 +79,15 @@ def check_free(path: Path, *, overwrite: bool) -> None:
         raise FileExistsError(msg)
 
 
+def refuse_inputs(outputs: Sequence[str | Path], sources: Sequence[str | Path]) -> None:
+    """Never write onto an input, even with overwrite: aliases, symlinks and hard links count."""
+    originals = [source for source in map(Path, map(str, sources)) if source.exists()]
+    for output in map(Path, map(str, outputs)):
+        if output.exists() and any(os.path.samefile(output, source) for source in originals):
+            msg = f"output {output} is an input file; choose another name"
+            raise ValueError(msg)
+
+
 def save_image(image: Image.Image, path: str | Path, *, overwrite: bool = False, **options: object) -> Path:
     """Write through a temporary file, then rename; never clobber without overwrite."""
     target = Path(path)
@@ -115,6 +124,7 @@ def plan_outputs(
     ext: str | None = None,
     overwrite: bool = False,
     joiner: str = "-",
+    protect: Sequence[str | Path] = (),
 ) -> list[Path]:
     """Name one output per input and fail before writing anything if any is unusable.
 
@@ -129,14 +139,15 @@ def plan_outputs(
         outputs = [target / f"{src.stem}{ext or src.suffix}" for src in sources]
     else:
         outputs = [src.with_name(f"{src.stem}{joiner}{tag}{ext or src.suffix}") for src in sources]
-    return check_outputs(outputs, overwrite=overwrite)
+    return check_outputs(outputs, [*sources, *protect], overwrite=overwrite)
 
 
-def check_outputs(outputs: list[Path], *, overwrite: bool = False) -> list[Path]:
+def check_outputs(outputs: list[Path], sources: Sequence[str | Path], *, overwrite: bool = False) -> list[Path]:
     """Fail before writing anything if two results share a name or a file is in the way."""
     if len({str(p).lower() for p in outputs}) != len(outputs):
         msg = "several inputs map to the same output name"
         raise ValueError(msg)
+    refuse_inputs(outputs, sources)
     for path in outputs:
         check_free(path, overwrite=overwrite)
     return outputs
@@ -150,10 +161,11 @@ def run_batch(
     *,
     ext: str | None = None,
     overwrite: bool = False,
+    protect: Sequence[str | Path] = (),
 ) -> list[str]:
     """Apply ``transform`` to every input image and return the written paths."""
     sources = expand_inputs(inputs)
-    outputs = plan_outputs(sources, output, tag, ext=ext, overwrite=overwrite)
+    outputs = plan_outputs(sources, output, tag, ext=ext, overwrite=overwrite, protect=protect)
     return [
         str(save_image(transform(load_image(src)), dst, overwrite=overwrite))
         for src, dst in zip(sources, outputs, strict=True)

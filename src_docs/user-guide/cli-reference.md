@@ -10,7 +10,8 @@ this_file: src_docs/user-guide/cli-reference.md
 
 Batch verbs take files or folders. Without `--output` the result goes next to each input with a tag in its name
 (`photo-crop.jpg`). `--output` is a file name for a single input, otherwise a folder. Nothing is overwritten unless
-you pass `--overwrite`. `dedup`, `sort` and `rename-match` change nothing until you pass `--apply`.
+you pass `--overwrite`. `dedup`, `sort` and `rename-match` change nothing until you pass `--apply`. An input is never used as an output, even with `--overwrite`
+(`optimize --inplace` is the one way to rewrite originals).
 
 ## Commands
 
