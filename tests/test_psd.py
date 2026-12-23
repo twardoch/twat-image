@@ -1,0 +1,75 @@
+# this_file: tests/test_psd.py
+import sys
+from pathlib import Path
+
+import pytest
+from PIL import Image
+from psd_tools import PSDImage
+
+from twat_image import psd
+
+
+def _png(path: Path, size: tuple[int, int], color: str) -> Path:
+    Image.new("RGBA", size, color).save(path)
+    return path
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("a.png", ("a.png", 100.0, 0, 0)),
+        ("a.png,50,3,-4", ("a.png", 50.0, 3, -4)),
+        (("a.png", 255, 1), ("a.png", 100.0, 1, 0)),
+        ("a.png;20", ("a.png", 20.0, 0, 0)),
+    ],
+)
+def test_parse_layer_when_spec_then_fields(value: object, expected: tuple) -> None:
+    assert psd.parse_layer(value) == expected
+
+
+def test_parse_layer_when_opacity_not_number_then_error() -> None:
+    with pytest.raises(ValueError, match="layer"):
+        psd.parse_layer("a.png,half")
+
+
+@pytest.mark.parametrize(
+    ("size", "expected"), [("first", (4, 2)), ("min", (3, 2)), ("max", (4, 6)), ("10x5", (10, 5)), ((7, 8), (7, 8))]
+)
+def test_canvas_size_when_option_then_dimensions(size: object, expected: tuple[int, int]) -> None:
+    assert psd.canvas_size([(4, 2), (3, 6)], size) == expected
+
+
+def test_psd_build_then_layers_in_order_with_offsets(tmp_path: Path) -> None:
+    base = _png(tmp_path / "base.png", (8, 6), "red")
+    dot = _png(tmp_path / "dot.png", (2, 2), "blue")
+    written = psd.psd_build(str(base), f"{dot},50", center=True, output=tmp_path / "out.psd")
+    result = PSDImage.open(written)
+    assert result.size == (8, 6)
+    assert [(layer.name, layer.left, layer.top, layer.opacity) for layer in result] == [
+        ("base", 0, 0, 255),
+        ("dot", 3, 2, 127),
+    ]
+    assert result[1].topil().getpixel((0, 0)) == (0, 0, 255, 255)
+
+
+def test_psd_layers_when_filtered_then_matching_names(tmp_path: Path) -> None:
+    psd.psd_build(
+        str(_png(tmp_path / "sky.png", (2, 2), "red")),
+        str(_png(tmp_path / "Tree.png", (2, 2), "red")),
+        output=tmp_path / "s.psd",
+    )
+    assert psd.psd_layers(tmp_path, contains="tree") == [f"{tmp_path / 's.psd'}: Tree"]
+    assert len(psd.psd_layers(tmp_path)) == 2
+
+
+def test_psd_build_when_output_exists_then_refuses(tmp_path: Path) -> None:
+    base = str(_png(tmp_path / "a.png", (2, 2), "red"))
+    psd.psd_build(base, output=tmp_path / "a.psd")
+    with pytest.raises(FileExistsError):
+        psd.psd_build(base, output=tmp_path / "a.psd")
+
+
+def test_psd_when_extra_missing_then_names_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "psd_tools", None)
+    with pytest.raises(ImportError, match=r"twat-image\[psd\]"):
+        psd.psd_build(str(_png(tmp_path / "a.png", (2, 2), "red")))

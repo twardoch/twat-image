@@ -68,6 +68,8 @@ twat-image-optimize = "twat_image.__main__:cmd_optimize"
 twat-image-rmbg = "twat_image.__main__:cmd_rmbg"
 twat-image-mask = "twat_image.__main__:cmd_mask"
 twat-image-unibg = "twat_image.__main__:cmd_unibg"
+twat-image-psd-build = "twat_image.__main__:cmd_psd_build"
+twat-image-psd-layers = "twat_image.__main__:cmd_psd_layers"
 twat-image-normalize = "twat_image.__main__:cmd_normalize"
 twat-image-genai = "twat_image.__main__:cmd_genai"
 
@@ -101,7 +103,7 @@ lint = ["ruff check src/twat_image tests", "ruff format src/twat_image tests"]
 
 [tool.hatch.envs.hatch-test]
 extra-dependencies = ["pytest-benchmark"]
-features = ["color", "optimize", "scale"]
+features = ["color", "optimize", "psd", "scale"]
 
 # Python version matrix for testing
 [[tool.hatch.envs.all.matrix]]
@@ -231,6 +233,7 @@ exclude_lines = ["no cov", "if __name__ == .__main__.:", "if TYPE_CHECKING:"]
 genai = ["twat-genai"]
 color = ["scikit-image", "scipy"]
 optimize = ["pyoxipng"]
+psd = ["psd-tools>=1.28"]
 macos = [
   "pyobjc-framework-Cocoa; sys_platform == 'darwin'",
   "pyobjc-framework-Quartz; sys_platform == 'darwin'",
@@ -240,4 +243,4 @@ scale = ["opencv-python-headless", "wand"]
 test = ["pytest>=8.3.4", "pytest-cov>=6.0.0", "pytest-xdist>=3.6.1", "pytest-benchmark>=5.1.0"]
 dev = ["pre-commit>=4.1.0", "ruff>=0.9.6", "mypy>=1.15.0"]
 docs = ["mkdocs>=1.6.0", "mkdocs-material>=9.5.0", "mkdocstrings[python]>=0.27.0"]
-all = ["twat-image[color,genai,macos,optimize,scale]"]
+all = ["twat-image[color,genai,macos,optimize,psd,scale]"]

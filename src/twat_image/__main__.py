@@ -22,6 +22,7 @@ from twat_image.operations import (
 
 from twat_image.optimize import optimize
 from twat_image.printing import colsep, halftone
+from twat_image.psd import psd_build, psd_layers
 from twat_image.scale import scale
 from twat_image.scanify import scanify
 from twat_image.similarity import dedup, rename_match, sort
@@ -77,6 +78,8 @@ COMMANDS: dict[str, object] = {
     "info": _info,
     "scale": scale,
     "dpi": dpi,
+    "psd-build": psd_build,
+    "psd-layers": psd_layers,
     "rmbg": rmbg,
     "mask": mask,
     "unibg": unibg,
@@ -232,6 +235,16 @@ def cmd_mask() -> None:
 def cmd_unibg() -> None:
     """Entry point for twat-image-unibg."""
     fire.Fire(unibg, name="twat-image-unibg")
+
+
+def cmd_psd_build() -> None:
+    """Entry point for twat-image-psd-build."""
+    fire.Fire(psd_build, name="twat-image-psd-build")
+
+
+def cmd_psd_layers() -> None:
+    """Entry point for twat-image-psd-layers."""
+    fire.Fire(psd_layers, name="twat-image-psd-layers")
 
 
 def cmd_normalize() -> None:
