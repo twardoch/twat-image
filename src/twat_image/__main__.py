@@ -21,6 +21,7 @@ from twat_image.operations import (
 
 from twat_image.printing import colsep, halftone
 from twat_image.scale import scale
+from twat_image.scanify import scanify
 
 
 def _version() -> str:
@@ -73,6 +74,7 @@ COMMANDS: dict[str, object] = {
     "info": _info,
     "scale": scale,
     "dpi": dpi,
+    "scanify": scanify,
     "halftone": halftone,
     "colsep": colsep,
     "gray": gray,
@@ -180,6 +182,11 @@ def cmd_halftone() -> None:
 def cmd_colsep() -> None:
     """Entry point for twat-image-colsep."""
     fire.Fire(colsep, name="twat-image-colsep")
+
+
+def cmd_scanify() -> None:
+    """Entry point for twat-image-scanify."""
+    fire.Fire(scanify, name="twat-image-scanify")
 
 
 def cmd_normalize() -> None:

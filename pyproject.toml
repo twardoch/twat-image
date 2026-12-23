@@ -60,6 +60,7 @@ twat-image-repalette = "twat_image.__main__:cmd_repalette"
 twat-image-colormatch = "twat_image.__main__:cmd_colormatch"
 twat-image-halftone = "twat_image.__main__:cmd_halftone"
 twat-image-colsep = "twat_image.__main__:cmd_colsep"
+twat-image-scanify = "twat_image.__main__:cmd_scanify"
 twat-image-normalize = "twat_image.__main__:cmd_normalize"
 twat-image-genai = "twat_image.__main__:cmd_genai"
 
