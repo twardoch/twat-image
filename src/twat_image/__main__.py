@@ -9,6 +9,7 @@ import fire
 from PIL import Image
 
 from twat_image.__version__ import __version__
+from twat_image.alpha import flatten, gray, matte
 from twat_image.dpi import dpi
 from twat_image.geometry import border, crop, outcrop, quart, resize_canvas
 from twat_image.gray2alpha import gray2alpha
@@ -77,6 +78,9 @@ COMMANDS: dict[str, object] = {
     "info": _info,
     "scale": scale,
     "dpi": dpi,
+    "gray": gray,
+    "matte": matte,
+    "flatten": flatten,
     "crop": crop,
     "outcrop": outcrop,
     "recanvas": resize_canvas,
@@ -142,6 +146,21 @@ def cmd_quart() -> None:
 def cmd_dpi() -> None:
     """Entry point for twat-image-dpi."""
     fire.Fire(dpi, name="twat-image-dpi")
+
+
+def cmd_gray() -> None:
+    """Entry point for twat-image-gray."""
+    fire.Fire(gray, name="twat-image-gray")
+
+
+def cmd_matte() -> None:
+    """Entry point for twat-image-matte."""
+    fire.Fire(matte, name="twat-image-matte")
+
+
+def cmd_flatten() -> None:
+    """Entry point for twat-image-flatten."""
+    fire.Fire(flatten, name="twat-image-flatten")
 
 
 def cmd_normalize() -> None:

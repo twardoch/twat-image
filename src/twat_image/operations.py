@@ -7,12 +7,11 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageOps
+from PIL import Image, ImageOps
 
+from twat_image.alpha import alpha_from_diff
 from twat_image.geometry import crop_image, outcrop_image
 from twat_image.scale import scale_image
-
-ResamplingFilter = Image.Resampling.LANCZOS
 
 
 @dataclass(frozen=True)
@@ -25,19 +24,6 @@ class ImageMetadata:
     mode: str
     format: str | None
     fingerprint: str
-
-
-def alpha_from_diff(
-    base: Image.Image, changed: Image.Image, *, color: str | tuple[int, int, int] = "black"
-) -> Image.Image:
-    """Create an RGBA image whose alpha is the grayscale difference of two images."""
-    if base.size != changed.size:
-        changed = changed.resize(base.size, ResamplingFilter)
-    diff = ImageChops.difference(base.convert("RGB"), changed.convert("RGB")).convert("L")
-    alpha = ImageOps.autocontrast(diff)
-    rgb = Image.new("RGBA", base.size, color)
-    rgb.putalpha(alpha)
-    return rgb
 
 
 def normalize_image(image: Image.Image, *, autocontrast: bool = True, equalize: bool = False) -> Image.Image:

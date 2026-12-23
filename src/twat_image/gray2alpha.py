@@ -33,15 +33,15 @@ stdin/stdout are supported by passing ``-`` as the path.
 
 from __future__ import annotations
 
-import argparse
 import re
 import sys
 from pathlib import Path
 from typing import IO, TypeGuard, cast
 
-import fire
 import numpy as np
 from PIL import Image, ImageColor, ImageOps
+
+from twat_image import files
 
 # Constants
 MAX_COLOR_VALUE = 255
@@ -234,22 +234,13 @@ def open_image(source: str | Path) -> Image.Image:
     return Image.open(Path(source))
 
 
-def save_image(img: Image.Image, destination: str | Path) -> None:
-    """Save an image to a file path or to standard output.
-
-    Args:
-      img: The PIL Image to save.
-      destination: A file path or "-" to write to stdout.
-    """
+def save_image(img: Image.Image, destination: str | Path, *, overwrite: bool = False) -> None:
+    """Save a PNG to a file (atomically) or to stdout for "-"."""
     if isinstance(destination, str) and destination.strip() == "-":
-        # When writing to stdout, write binary data.
         stdout = sys.stdout
-        stream = cast(IO[bytes], getattr(stdout, "buffer", stdout))
-        img.save(stream, format="PNG")
+        img.save(cast(IO[bytes], getattr(stdout, "buffer", stdout)), format="PNG")
     else:
-        out_path = Path(destination)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        img.save(out_path, format="PNG")
+        files.save_image(img, destination, overwrite=overwrite, format="PNG")
 
 
 def igray2alpha(
@@ -303,6 +294,7 @@ def gray2alpha(
     black_point: float = 0.1,
     *,
     negative: bool = False,
+    overwrite: bool = False,
 ) -> None:
     """CLI function to read an image, process it using igray2alpha, and save.
 
@@ -324,7 +316,20 @@ def gray2alpha(
         original grayscale image become more opaque in the final alpha).
         If False (default), the mask is inverted (darker areas of the original
         grayscale image become more opaque). See `create_alpha_image`.
+      overwrite: Replace an existing output file.
     """
+    if isinstance(color, int):  # Fire reads "000000" as a number
+        color = files.coerce_color(color)[:3]
+    if str(input_path) != "-" and Path(str(input_path)).is_dir():
+        sources = files.expand_inputs([input_path])
+        targets = files.plan_outputs(
+            sources, None if str(output_path) == "-" else output_path, "alpha", ext="png", overwrite=overwrite
+        )
+        for source, target in zip(sources, targets, strict=True):
+            gray2alpha(source, target, color, white_point, black_point, negative=negative, overwrite=overwrite)
+        return
+    if str(output_path) != "-":
+        files.check_free(Path(output_path), overwrite=overwrite)
     # Exceptions will be caught and reported by `fire` at the CLI level.
     with open_image(input_path) as img:
         result = igray2alpha(
@@ -334,32 +339,4 @@ def gray2alpha(
             black_point=black_point,
             negative=negative,
         )
-    save_image(result, output_path)
-
-
-def cli() -> None:
-    """CLI entry point."""
-    try:
-        parser = argparse.ArgumentParser(prog=Path(sys.argv[0]).name)
-        parser.add_argument("input_path")
-        parser.add_argument("output_path")
-        parser.add_argument("--color", default="black")
-        parser.add_argument("--white_point", "--white-point", type=float, default=0.9)
-        parser.add_argument("--black_point", "--black-point", type=float, default=0.1)
-        parser.add_argument("--negative", action="store_true")
-        args = parser.parse_args()
-        gray2alpha(
-            input_path=args.input_path,
-            output_path=args.output_path,
-            color=args.color,
-            white_point=args.white_point,
-            black_point=args.black_point,
-            negative=args.negative,
-        )
-    except Exception as e:
-        print(f"{type(e).__name__}: {e}", file=sys.stderr)
-        raise SystemExit(1) from e
-
-
-if __name__ == "__main__":
-    cli()
+    save_image(result, output_path, overwrite=overwrite)
