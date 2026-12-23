@@ -1,9 +1,7 @@
 """twat-image: deterministic image utilities with optional AI backends."""
 # this_file: src/twat_image/__init__.py
 
-from .__version__ import __version__
-from twat_image.__main__ import main as cli_main
-
+from twat_image.__version__ import __version__
 from twat_image.genai import edit_image, generate_image
 from twat_image.gray2alpha import ColorSpec, gray2alpha, igray2alpha, parse_color
 from twat_image.operations import (
@@ -22,6 +20,8 @@ from twat_image.operations import (
 
 def main() -> None:
     """CLI entry point for the twat image plugin."""
+    from twat_image.__main__ import main as cli_main  # noqa: PLC0415
+
     cli_main()
 
 

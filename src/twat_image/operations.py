@@ -1,4 +1,4 @@
-"""Deterministic image operations for twat-image."""
+"""File metadata and format conversion; re-exports the older function names."""
 # this_file: src/twat_image/operations.py
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from PIL import Image
 
 from twat_image.alpha import alpha_from_diff
 from twat_image.color import normalize_image
+from twat_image.files import expand_inputs, load_image, plan_outputs, save_image
 from twat_image.geometry import crop_image, outcrop_image
 from twat_image.scale import scale_image
 from twat_image.similarity import find_duplicate_images, image_fingerprint
@@ -27,17 +28,6 @@ class ImageMetadata:
     fingerprint: str
 
 
-def convert_image(input_path: str | Path, output_path: str | Path, *, fmt: str | None = None) -> Path:
-    """Convert an image file to another format using Pillow."""
-    source = Path(input_path)
-    target = Path(output_path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with Image.open(source) as im:
-        save_format = fmt or target.suffix.lstrip(".") or im.format
-        im.save(target, format=save_format.upper() if save_format else None)
-    return target
-
-
 def read_image_metadata(path: str | Path) -> ImageMetadata:
     """Read image dimensions, format, mode, and perceptual fingerprint."""
     image_path = Path(path)
@@ -52,13 +42,46 @@ def read_image_metadata(path: str | Path) -> ImageMetadata:
         )
 
 
+def convert_image(
+    input_path: str | Path, output_path: str | Path, *, fmt: str | None = None, overwrite: bool = False
+) -> Path:
+    """Convert an image file to another format using Pillow."""
+    target = Path(output_path)
+    options = {"format": fmt} if fmt else {}
+    return save_image(load_image(input_path), target, overwrite=overwrite, **options)
+
+
+def convert(
+    *inputs: str, fmt: str | None = None, output: str | Path | None = None, overwrite: bool = False
+) -> list[str]:
+    """Convert images: ``--fmt webp`` for many, or ``--output name.ext`` for one."""
+    sources = expand_inputs(inputs)
+    targets = plan_outputs(sources, output, "converted", ext=fmt, overwrite=overwrite)
+    return [str(convert_image(src, dst, overwrite=overwrite)) for src, dst in zip(sources, targets, strict=True)]
+
+
+def info(path: str) -> dict[str, object]:
+    """Print metadata and perceptual fingerprint for an image file."""
+    meta = read_image_metadata(str(path))
+    return {
+        "path": str(meta.path),
+        "width": meta.width,
+        "height": meta.height,
+        "mode": meta.mode,
+        "format": meta.format,
+        "fingerprint": meta.fingerprint,
+    }
+
+
 __all__ = [
     "ImageMetadata",
     "alpha_from_diff",
+    "convert",
     "convert_image",
     "crop_image",
     "find_duplicate_images",
     "image_fingerprint",
+    "info",
     "normalize_image",
     "outcrop_image",
     "read_image_metadata",
