@@ -89,15 +89,21 @@ def folder_images(
             break
 
 
-def expand_inputs(inputs: Inputs, *, recursive: bool = False, output: str | Path | None = None) -> list[Path]:
-    """Expand files and folders into a list of image files, each real file once."""
+def find_files(
+    inputs: Inputs,
+    *,
+    recursive: bool = False,
+    output: str | Path | None = None,
+    suffixes: Collection[str] = IMAGE_SUFFIXES,
+) -> list[Path]:
+    """Expand files and folders into a list of files, each real file once."""
     paths: list[Path] = []
     destination = Path(output).expanduser() if output is not None else None
     exclude = destination if destination and destination.is_dir() else None
     for item in inputs:
         path = Path(item).expanduser()
         if path.is_dir():
-            paths += sorted(folder_images(path, recursive=recursive, exclude=exclude))
+            paths += sorted(folder_images(path, recursive=recursive, suffixes=suffixes, exclude=exclude))
         elif path.is_file():
             paths.append(path)
         else:
@@ -112,11 +118,17 @@ def expand_inputs(inputs: Inputs, *, recursive: bool = False, output: str | Path
         key = path.resolve()
         if key not in unique or unique[key].is_symlink():
             unique[key] = path
+    return list(unique.values())
+
+
+def expand_inputs(inputs: Inputs, *, recursive: bool = False, output: str | Path | None = None) -> list[Path]:
+    """Expand files and folders into a list of image files that Pillow can process."""
+    sources = find_files(inputs, recursive=recursive, output=output)
     # A late animation must stop the batch before the first output is published.
-    for source in unique.values():
+    for source in sources:
         with Image.open(source) as image:
             require_supported(image)
-    return list(unique.values())
+    return sources
 
 
 class UnsupportedSamplesError(ValueError):

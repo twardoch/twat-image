@@ -1,6 +1,8 @@
 # this_file: tests/test_alpha.py
+import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -117,3 +119,50 @@ def test_to_gray_when_palette_alpha_then_luminance_without_warnings() -> None:
     image.putpixel((1, 0), 1)
     image.info["transparency"] = bytes([0, 120])
     assert alpha.to_gray(image, contrast="none").tobytes() == bytes([76, 29])
+
+
+@pytest.mark.parametrize("denoise", ["bilateral", "nlmeans"])
+def test_to_gray_when_opencv_denoise_then_noise_drops_and_edge_stays(denoise: str) -> None:
+    rng = np.random.default_rng(1)
+    clean = np.full((48, 48), 60.0)
+    clean[:, 24:] = 200
+    noisy = np.clip(clean + rng.normal(0, 4, clean.shape), 0, 255).astype(np.uint8)
+    result = np.asarray(alpha.to_gray(Image.fromarray(noisy), contrast="none", denoise=denoise, strength=9))
+    assert result.shape == noisy.shape
+    assert result[:, :20].std() < noisy[:, :20].std() * 0.7
+    assert abs(result[:, 23].mean() - 60) < 5 and abs(result[:, 24].mean() - 200) < 5
+
+
+@pytest.mark.parametrize(
+    ("denoise", "function", "expected"),
+    [("bilateral", "bilateralFilter", (4, 8, 2.0)), ("nlmeans", "fastNlMeansDenoising", (None, 12, 7, 21))],
+)
+def test_to_gray_when_opencv_denoise_then_source_parameters(
+    monkeypatch: pytest.MonkeyPatch, denoise: str, function: str, expected: tuple[object, ...]
+) -> None:
+    calls = []
+
+    def fake(samples: np.ndarray, *args: object) -> np.ndarray:
+        calls.append(args)
+        return samples
+
+    monkeypatch.setattr(f"cv2.{function}", fake)
+    alpha.to_gray(Image.new("L", (4, 4)), denoise=denoise, strength=4)
+    assert calls == [expected]
+
+
+@pytest.mark.parametrize("denoise", ["bilateral", "nlmeans"])
+def test_to_gray_when_opencv_denoise_unusable_then_clear_error(monkeypatch: pytest.MonkeyPatch, denoise: str) -> None:
+    with pytest.raises(ValueError, match="strength"):
+        alpha.to_gray(Image.new("L", (4, 4)), denoise=denoise, strength=0)
+    monkeypatch.setitem(sys.modules, "cv2", None)
+    with pytest.raises(ImportError, match=r"twat-image\[scale\]"):
+        alpha.to_gray(Image.new("L", (4, 4)), denoise=denoise)
+    alpha.to_gray(Image.new("L", (4, 4)), denoise="median")
+
+
+def test_gray_verb_when_nlmeans_then_file_written(tmp_path: Path) -> None:
+    Image.new("RGB", (16, 16), "red").save(tmp_path / "a.png")
+    [written] = alpha.gray(str(tmp_path / "a.png"), denoise="nlmeans", contrast="none")
+    with Image.open(written) as image:
+        assert (image.mode, image.getpixel((8, 8))) == ("L", 76)

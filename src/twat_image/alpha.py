@@ -13,6 +13,7 @@ from twat_image.files import (
     coerce_color,
     load_image,
     plan_outputs,
+    require,
     run_batch,
     save_image,
 )
@@ -21,7 +22,8 @@ from twat_image.pixels import copy_metadata, to_8bit
 
 ALPHA_EPSILON = 0.01
 CONTRAST_METHODS = ("autocontrast", "equalize", "sigmoid", "none")
-DENOISE_METHODS = ("none", "median", "gaussian")
+DENOISE_METHODS = ("none", "median", "gaussian", "bilateral", "nlmeans")
+OPENCV_DENOISE = ("bilateral", "nlmeans")
 
 
 def alpha_from_diff(
@@ -51,6 +53,18 @@ def matte_from_backgrounds(on_white: Image.Image, on_black: Image.Image) -> Imag
     return Image.fromarray(np.round(rgba).astype(np.uint8))
 
 
+def _opencv_denoise(gray: Image.Image, method: str, strength: int) -> Image.Image:
+    """Edge-preserving noise reduction: bilateral filter or slower non-local means."""
+    if strength < 1:
+        msg = "strength must be at least 1"
+        raise ValueError(msg)
+    cv2 = require("cv2", "scale")
+    samples = np.asarray(gray)
+    if method == "bilateral":
+        return Image.fromarray(cv2.bilateralFilter(samples, strength, strength * 2, strength / 2))
+    return Image.fromarray(cv2.fastNlMeansDenoising(samples, None, strength * 3, 7, 21))
+
+
 def to_gray(
     image: Image.Image,
     *,
@@ -68,6 +82,8 @@ def to_gray(
         gray = gray.filter(ImageFilter.MedianFilter(size=strength | 1))
     elif denoise == "gaussian":
         gray = gray.filter(ImageFilter.GaussianBlur(radius=(strength | 1) / 2))
+    elif denoise in OPENCV_DENOISE:
+        gray = _opencv_denoise(gray, denoise, strength)
     if contrast == "autocontrast":
         return ImageOps.autocontrast(gray)
     if contrast == "equalize":

@@ -41,8 +41,8 @@ def test_pad_to_ratio_when_square_to_wide_then_centered_fill() -> None:
     assert result.getpixel((10, 5)) == (255, 0, 0, 255)
 
 
-def test_recanvas_when_expanding_then_transparent_right_and_bottom() -> None:
-    result = geometry.recanvas(Image.new("RGB", (2, 2), "red"), width=4, height=3)
+def test_recanvas_when_transparent_fill_then_transparent_right_and_bottom() -> None:
+    result = geometry.recanvas(Image.new("RGB", (2, 2), "red"), width=4, height=3, fill="transparent")
     assert result.size == (4, 3)
     assert result.getpixel((3, 2))[3] == 0
     assert result.getpixel((0, 0)) == (255, 0, 0, 255)
@@ -115,7 +115,10 @@ def test_resize_canvas_when_centered_through_fire_then_crop_and_pad(
     monkeypatch.setattr(
         sys,
         "argv",
-        ["twat-image", "recanvas", str(source), "--width=4", "--height=3", "--center", "--output", str(result)],
+        [
+            *("twat-image", "recanvas", str(source), "--width=4", "--height=3", "--center"),
+            *("--fill=transparent", "--output", str(result)),
+        ],
     )
     main()
     with Image.open(result) as image:
@@ -143,3 +146,67 @@ def test_outcrop_when_no_margins_then_square_unchanged(tmp_path: Path) -> None:
     [result] = geometry.outcrop(str(source))
     with Image.open(result) as image:
         assert image.size == (8, 8)
+
+
+@pytest.mark.parametrize("options", [{}, {"fill": "ns"}, {"fill": "NS"}, {"fill": "telea"}])
+def test_recanvas_when_inpainting_then_colors_continue_and_original_kept(options: dict[str, str]) -> None:
+    source = _quadrants(16)
+    result = geometry.recanvas(source, width=24, height=20, center=True, **options)
+    assert result.size == (24, 20)
+    assert result.getchannel("A").getextrema() == (255, 255), "opaque images stay opaque"
+    assert result.crop((4, 2, 20, 18)).convert("RGB").tobytes() == source.tobytes()
+    corners = [result.getpixel(p)[:3] for p in [(0, 0), (23, 0), (0, 19), (23, 19)]]
+    for corner, color in zip(corners, [(255, 0, 0), (0, 128, 0), (0, 0, 255), (255, 255, 255)], strict=True):
+        assert corner == pytest.approx(color, abs=40), "the nearest quadrant dominates"
+
+
+def test_recanvas_when_methods_differ_then_each_calls_its_own_algorithm() -> None:
+    source = Image.linear_gradient("L").resize((16, 16)).rotate(30)
+    results = [geometry.recanvas(source, width=32, fill=fill) for fill in ("ns", "telea")]
+    assert results[0].tobytes() == geometry.recanvas(source, width=32).tobytes(), "ns is the default"
+    assert results[0].tobytes() != results[1].tobytes()
+
+
+@pytest.mark.parametrize("fill", ["ns", "telea"])
+def test_recanvas_when_inpainting_transparency_then_hidden_color_stays_hidden(fill: str) -> None:
+    source = Image.new("RGBA", (32, 32), (0, 255, 0, 0))
+    source.paste((255, 0, 0, 255), (0, 0, 32, 16))
+    result = geometry.recanvas(source, width=64, fill=fill)
+    assert result.crop((0, 0, 32, 32)).convert("RGBa").tobytes() == source.convert("RGBa").tobytes()
+    assert result.getpixel((32, 0)) == pytest.approx((255, 0, 0, 255), abs=12), "opaque rows continue"
+    assert result.getpixel((32, 31))[3] <= 12, "transparent rows continue"
+    seam = [result.getpixel((x, y)) for x in range(32, 64) for y in range(32)]
+    assert max(pixel[1] for pixel in seam if pixel[3] > 40) <= 25, "hidden green must not leak"
+
+
+def test_recanvas_when_one_axis_grows_and_other_shrinks_then_requested_size() -> None:
+    for center in (False, True):
+        result = geometry.recanvas(Image.new("RGB", (8, 8), "red"), width=12, height=4, center=center)
+        assert result.size == (12, 4)
+        assert result.getpixel((11, 3)) == (255, 0, 0, 255)
+
+
+def test_recanvas_when_opencv_missing_then_only_inpainting_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "cv2", None)
+    source = tmp_path / "a.png"
+    Image.new("RGB", (4, 4), "red").save(source)
+    with pytest.raises(ImportError, match=r"twat-image\[scale\]"):
+        geometry.resize_canvas(str(source), width=8)
+    assert list(tmp_path.iterdir()) == [source]
+    assert geometry.recanvas(Image.open(source), width=2).size == (2, 4), "cropping needs no fill"
+    assert geometry.recanvas(Image.open(source), width=8, fill="transparent").getpixel((7, 0)) == (0, 0, 0, 0)
+    assert geometry.recanvas(Image.open(source), width=8, fill="blue").getpixel((7, 0)) == (0, 0, 255, 255)
+
+
+def test_resize_canvas_when_inpainting_then_jpeg_allowed_and_transparent_refused(tmp_path: Path) -> None:
+    source = tmp_path / "a.png"
+    Image.new("RGB", (4, 4), "red").save(source)
+    [written] = geometry.resize_canvas(str(source), width=8, output=tmp_path / "wide.jpg")
+    with Image.open(written) as image:
+        assert (image.format, image.size) == ("JPEG", (8, 4))
+    with pytest.raises(ValueError, match="alpha output"):
+        geometry.resize_canvas(str(source), width=8, fill="transparent", output=tmp_path / "clear.jpg")
+    with pytest.raises(FileExistsError):
+        geometry.resize_canvas(str(source), width=6, output=tmp_path / "wide.jpg")

@@ -59,6 +59,13 @@ on stderr and compares the remaining candidates. Lossy output must stay within o
 and a mean absolute RGB error of 32 on the 0–255 scale. In-place conversion refuses to create a JPEG
 with broader permissions than the PNG. Use a stricter umask if needed.
 
+`recanvas` fills new space by inpainting with OpenCV: `--fill ns` (Navier-Stokes, the default) or `telea`.
+This needs the `scale` extra. Without it the command stops with an install hint, unless it only crops.
+`--fill transparent` and `--fill COLOR` work in the core install.
+
+`svg-mono` puts the drawing on white, then makes everything darker than mid-gray solid black and the rest
+transparent. Give `--width`, `--height`, or both to fit the drawing inside that size.
+
 ### Commands
 
 | Command | What it does | Main options |
@@ -69,11 +76,11 @@ with broader permissions than the PNG. Use a stricter umask if needed.
 | `dpi` | report or set DPI | `--set 300` |
 | `crop` | centred or exact crop, zero keeps that axis | `--ratio 16:9`, `--size 800x600`, `--size 0:100`, `--box L,T,R,B` |
 | `outcrop` | grow the canvas | `--left --top --right --bottom`, `--ratio`, `--fill` |
-| `recanvas` | set canvas size, no resampling | `--width --height --center --fill` |
+| `recanvas` | set canvas size, no resampling; new space continues the image | `--width --height --center`, `--fill ns\|telea\|transparent\|COLOR` |
 | `border` | border inside the edges | `--thickness --color` |
 | `quart` | cut into four quarters | |
 | `gray2alpha IN OUT` | alpha mask from brightness (`IN` may be a folder, `-` is stdin) | `--color --white-point --black-point --negative` |
-| `gray` | grayscale, optionally as alpha mask | `--contrast`, `--denoise median\|gaussian`, `--alpha --color` |
+| `gray` | grayscale, optionally as alpha mask | `--contrast`, `--denoise median\|gaussian\|bilateral\|nlmeans`, `--alpha --color` |
 | `matte WHITE BLACK` | alpha from the same subject on white and on black | |
 | `flatten` | remove transparency | `--color` |
 | `normalize` | auto-contrast | `--level 1\|2\|3`, `--equalize` |
@@ -88,7 +95,8 @@ with broader permissions than the PNG. Use a stricter umask if needed.
 | `optimize` | shrink PNGs or convert to PNG | `--convert --level --quality --jpeg --max-width --inplace --dry-run` |
 | `rmbg` / `mask` / `unibg` | remove background, save mask, even out background (macOS 14+) | `--grow --blur --color --strength` |
 | `psd-build IMAGE[,opacity,x,y] ...` | layered PSD, bottom layer first | `--size first\|min\|max\|WxH`, `--center` |
-| `psd-layers` | list PSD layers | `--contains TEXT` |
+| `psd-layers` | list PSD layers | `--contains TEXT`, `--jpegs` also scans for PSDs named `.jpg` |
+| `svg-mono` | SVG to black-on-transparent PNG (needs [resvg](https://github.com/linebender/resvg)) | `--width --height` |
 | `proxy-split` | make a small proxy | `--width 25%` |
 | `proxy-delta ORIGINAL EDITED` | what changed on the proxy | `--refine`, repeat split `--width` or `--height` to check the edited size |
 | `proxy-merge ORIGINAL DELTA` | apply the change at full size | `--refined`, `--command "tool %i %o"` |
@@ -103,7 +111,7 @@ Every command also exists as `twat-image-<command>`.
 | Extra | Needed for |
 |---|---|
 | `color` | `repalette --method fast\|interp`, `colormatch`, `colsep --mode dom` |
-| `scale` | `scale --engine opencv\|wand` (Wand also needs ImageMagick) |
+| `scale` | `recanvas` when it adds space with `--fill ns` (default) or `telea`, `gray --denoise bilateral\|nlmeans`, `scale --engine opencv\|wand` (Wand also needs ImageMagick) |
 | `optimize` | `optimize` without external binaries (`pngquant`, `optipng`, `pngcrush` are used when installed) |
 | `psd` | `psd-build`, `psd-layers` |
 | `macos` | `rmbg`, `mask`, `unibg` |
@@ -124,7 +132,7 @@ repalette(image, parse_palette("102030-d04020-f0e0c0")).save("logo-3c.png")
 ```
 
 Each command lives in a module of the same theme: `geometry`, `scale`, `dpi`, `alpha`, `color`, `printing`,
-`scanify`, `similarity`, `optimize`, `background`, `psd`, `proxy`.
+`scanify`, `similarity`, `optimize`, `background`, `psd`, `svg`, `proxy`.
 
 ## Generate and edit images
 

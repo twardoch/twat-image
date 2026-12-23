@@ -26,7 +26,7 @@ uv add twat-image
 
 ```bash
 pip install "twat-image[color]"     # palette remapping, colour matching, dominant-colour separations
-pip install "twat-image[scale]"     # OpenCV and Wand scaling engines
+pip install "twat-image[scale]"     # OpenCV (recanvas, gray denoise, scaling) and Wand
 pip install "twat-image[optimize]"  # PNG optimizer that needs no external binary
 pip install "twat-image[psd]"       # layered PSD files
 pip install "twat-image[macos]"     # background removal through Apple Vision

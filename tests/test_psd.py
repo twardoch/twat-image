@@ -121,6 +121,38 @@ def test_psd_layers_when_folder_unreadable_then_report_failure(
     assert capsys.readouterr().out.strip() == f"{source}: base", "the next invocation should succeed"
 
 
+@pytest.fixture
+def mixed_folder(tmp_path: Path) -> Path:
+    """A PSD, a PSD saved under a JPEG name, a real JPEG and a link."""
+    folder = tmp_path / "mixed"
+    folder.mkdir()
+    base = _png(tmp_path / "base.png", (2, 2), "red")
+    psd.psd_build(str(base), output=folder / "a.psd")
+    (folder / "b.JPG").write_bytes((folder / "a.psd").read_bytes())
+    Image.new("RGB", (2, 2)).save(folder / "photo.jpg")
+    (folder / "link.jpeg").symlink_to(folder / "b.JPG")
+    return folder
+
+
+@pytest.mark.parametrize("flag", ["--jpegs", "--jpegs=true"])
+def test_psd_layers_when_jpegs_then_layered_files_under_jpeg_names_listed(
+    mixed_folder: Path, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    cmd_psd_layers(argv=[str(mixed_folder), flag])
+    result = capsys.readouterr()
+    assert result.out.splitlines() == [f"{mixed_folder / name}: base" for name in ("a.psd", "b.JPG")]
+    assert f"no layers in JPEG file: {mixed_folder / 'photo.jpg'}" in result.err
+    assert f"skipped symbolic link: {mixed_folder / 'link.jpeg'}" in result.err
+
+
+@pytest.mark.parametrize("flags", [[], ["--jpegs=false"]])
+def test_psd_layers_when_no_jpegs_then_only_psd_names(
+    mixed_folder: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    cmd_psd_layers(argv=[str(mixed_folder), *flags])
+    assert capsys.readouterr().out.splitlines() == [f"{mixed_folder / 'a.psd'}: base"]
+
+
 def test_psd_when_extra_missing_then_names_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "psd_tools", None)
     with pytest.raises(ImportError, match=r"twat-image\[psd\]"):

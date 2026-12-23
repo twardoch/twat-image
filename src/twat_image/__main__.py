@@ -25,6 +25,7 @@ from twat_image.psd import psd_build, psd_layers
 from twat_image.scale import scale
 from twat_image.scanify import scanify
 from twat_image.similarity import dedup, rename_match, sort
+from twat_image.svg import svg_mono
 
 
 def _version() -> str:
@@ -62,6 +63,7 @@ COMMANDS: dict[str, object] = {
     "unibg": unibg,
     "psd-build": psd_build,
     "psd-layers": psd_layers,
+    "svg-mono": svg_mono,
     "proxy-split": proxy_split,
     "proxy-delta": proxy_delta,
     "proxy-merge": proxy_merge,

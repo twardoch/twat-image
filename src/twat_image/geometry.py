@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 from twat_image.files import (
@@ -15,12 +16,15 @@ from twat_image.files import (
     expand_inputs,
     load_image,
     relative_parent,
+    require,
     run_batch,
     save_image,
 )
 from twat_image.pixels import to_8bit
 
 STANDARD_RATIOS = ((2, 1), (16, 9), (3, 2), (1, 1), (2, 3), (9, 16), (1, 2))
+INPAINT_FILLS = {"ns": "INPAINT_NS", "telea": "INPAINT_TELEA"}
+INPAINT_RADIUS = 3
 Box = tuple[int, int, int, int]
 
 
@@ -87,15 +91,43 @@ def pad_to_ratio(image: Image.Image, ratio: str, *, fill: ColorValue = "white") 
     )
 
 
+def _inpaint(canvas: Image.Image, box: Box, fill: str) -> Image.Image:
+    """Continue the pixels inside ``box`` over the rest of an RGBA canvas with OpenCV."""
+    cv2 = require("cv2", "scale")
+    method = getattr(cv2, INPAINT_FILLS[fill])
+    original = canvas.crop(box)
+    # Premultiplied samples keep colours hidden under transparency out of the new area.
+    samples = np.array(canvas.convert("RGBa"))
+    mask = np.full(samples.shape[:2], 255, dtype=np.uint8)
+    mask[box[1] : box[3], box[0] : box[2]] = 0
+    color = cv2.inpaint(samples[..., :3].copy(), mask, INPAINT_RADIUS, method)
+    if original.getchannel("A").getextrema() == (255, 255):
+        alpha = np.full_like(mask, 255)
+    else:
+        alpha = cv2.inpaint(samples[..., 3].copy(), mask, INPAINT_RADIUS, method)
+    filled = np.dstack((np.minimum(color, alpha[..., None]), alpha))
+    result = Image.frombytes("RGBa", canvas.size, filled.tobytes()).convert("RGBA")
+    result.paste(original, box)
+    return result
+
+
+def _is_inpaint(fill: ColorValue) -> bool:
+    return isinstance(fill, str) and fill.lower() in INPAINT_FILLS
+
+
 def recanvas(
     image: Image.Image,
     *,
     width: int | None = None,
     height: int | None = None,
     center: bool = False,
-    fill: ColorValue = "transparent",
+    fill: ColorValue = "ns",
 ) -> Image.Image:
-    """Set the canvas size, cropping or padding each axis; anchored top-left unless centered."""
+    """Set the canvas size, cropping or padding each axis; anchored top-left unless centered.
+
+    ``fill`` is a color, ``transparent``, or an OpenCV inpainting method, ``ns`` or ``telea``,
+    that continues the image into the new area. The result is RGBA.
+    """
     width = image.width if width is None else width
     height = image.height if height is None else height
     if width <= 0 or height <= 0:
@@ -103,9 +135,13 @@ def recanvas(
         raise ValueError(msg)
     x = int((width - image.width) / 2) if center else 0
     y = int((height - image.height) / 2) if center else 0
-    canvas = Image.new("RGBA", (width, height), coerce_color(fill))
+    inpaint = _is_inpaint(fill)
+    canvas = Image.new("RGBA", (width, height), coerce_color("transparent" if inpaint else fill))
     source = to_8bit(image).convert("RGBA")
     canvas.alpha_composite(source, (max(x, 0), max(y, 0)), (max(-x, 0), max(-y, 0)))
+    if inpaint and (width > image.width or height > image.height):
+        box = (max(x, 0), max(y, 0), min(x + image.width, width), min(y + image.height, height))
+        return _inpaint(canvas, box, str(fill).lower())
     return canvas
 
 
@@ -183,18 +219,28 @@ def resize_canvas(
     width: int | None = None,
     height: int | None = None,
     center: bool = False,
-    fill: ColorValue = "transparent",
+    fill: ColorValue = "ns",
     output: str | Path | None = None,
     overwrite: bool = False,
     recursive: bool = False,
 ) -> list[str]:
-    """Set the canvas to width x height, cropping or padding (``--fill``), without resampling."""
+    """Set the canvas to width x height without resampling, cropping or filling new space.
+
+    ``--fill ns`` (default) or ``telea`` continues the image with OpenCV; ``transparent`` or a color is flat.
+    """
 
     def transform(image: Image.Image) -> Image.Image:
         return recanvas(image, width=width, height=height, center=center, fill=fill)
 
     return run_batch(
-        inputs, output, "canvas", transform, ext="png", overwrite=overwrite, recursive=recursive, alpha=True
+        inputs,
+        output,
+        "canvas",
+        transform,
+        ext="png",
+        overwrite=overwrite,
+        recursive=recursive,
+        alpha=not _is_inpaint(fill),
     )
 
 

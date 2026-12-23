@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -14,6 +15,8 @@ from twat_image.pixels import to_8bit
 
 LayerSpec = str | Sequence[object]
 PSD_SUFFIXES = (".psd", ".psb")
+JPEG_SUFFIXES = (".jpg", ".jpeg")
+PSD_SIGNATURE = b"8BPS"
 
 
 def parse_layer(value: LayerSpec) -> tuple[str, float, int, int]:
@@ -80,14 +83,29 @@ def psd_build(
     return str(target)
 
 
-def psd_layers(*inputs: str, contains: str = "", recursive: bool = False) -> list[str]:
-    """List top-level layers of PSD/PSB files or folders, optionally only names with ``--contains``."""
+def _is_psd(path: Path) -> bool:
+    """Tell a PSD saved under a JPEG name from a real JPEG, which cannot hold layers."""
+    if path.suffix.lower() in PSD_SUFFIXES:
+        return True
+    with path.open("rb") as file:
+        if file.read(len(PSD_SIGNATURE)) == PSD_SIGNATURE:
+            return True
+    print(f"no layers in JPEG file: {path}", file=sys.stderr)
+    return False
+
+
+def psd_layers(*inputs: str, contains: str = "", jpegs: bool = False, recursive: bool = False) -> list[str]:
+    """List top-level layers of PSD/PSB files or folders, optionally only names with ``--contains``.
+
+    With ``--jpegs`` folder scans also look for PSD data in files named .jpg or .jpeg.
+    """
     psd_tools = require("psd_tools", "psd")
     files: list[Path] = []
     for item in inputs:
         path = Path(item).expanduser()
         if path.is_dir():
-            files += sorted(folder_images(path, recursive=recursive, suffixes=PSD_SUFFIXES))
+            suffixes = PSD_SUFFIXES + JPEG_SUFFIXES if jpegs else PSD_SUFFIXES
+            files += filter(_is_psd, sorted(folder_images(path, recursive=recursive, suffixes=suffixes)))
         else:
             files.append(path)
     wanted = contains.lower()

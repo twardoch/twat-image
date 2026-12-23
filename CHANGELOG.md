@@ -9,6 +9,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `recanvas --fill ns` and `--fill telea` continue the image into new space with OpenCV inpainting.
+  Opaque images give the same pixels as the original `imgrecanvas` script. Transparency is continued too.
+- `gray --denoise bilateral` and `--denoise nlmeans` (OpenCV, `scale` extra).
+- `psd-layers --jpegs` also looks in folders for PSD data in files named `.jpg` or `.jpeg`. Real JPEGs are
+  reported on stderr and skipped.
+- `svg-mono` renders SVG files or folders to black-on-transparent PNG. It needs the `resvg` program.
+
+### Changed
+- **The default fill of `recanvas` is now `ns`, not transparent**, in the command and in `geometry.recanvas()`.
+  Adding space therefore needs the `scale` extra and stops with an install hint without it. Cropping does not.
+  Pass `--fill transparent` for the old result.
+- `recanvas` accepts a JPEG `--output` when it inpaints.
+
 ## [3.0.0]
 
 ### Added
