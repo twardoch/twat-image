@@ -115,7 +115,8 @@ def test_psd_layers_when_folder_unreadable_then_report_failure(
     with pytest.raises(SystemExit, match=r"^1$"):
         main()
     result = capsys.readouterr()
-    assert str(blocked) in result.err and "warning" in result.err.lower()
+    # OSError quotes the path with repr(), which doubles Windows backslashes.
+    assert repr(str(blocked)) in result.err and "warning" in result.err.lower()
     assert result.out.strip() == f"{source}: base", "readable files should still be listed"
     cmd_psd_layers(argv=[str(tmp_path)])
     assert capsys.readouterr().out.strip() == f"{source}: base", "the next invocation should succeed"
