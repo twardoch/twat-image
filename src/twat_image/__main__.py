@@ -10,6 +10,7 @@ from PIL import Image
 
 from twat_image.__version__ import __version__
 from twat_image.alpha import flatten, gray, matte
+from twat_image.background import mask, rmbg, unibg
 from twat_image.color import colormatch, normalize, repalette_files
 from twat_image.dpi import dpi
 from twat_image.geometry import border, crop, outcrop, quart, resize_canvas
@@ -76,6 +77,9 @@ COMMANDS: dict[str, object] = {
     "info": _info,
     "scale": scale,
     "dpi": dpi,
+    "rmbg": rmbg,
+    "mask": mask,
+    "unibg": unibg,
     "optimize": optimize,
     "dedup": dedup,
     "sort": sort,
@@ -213,6 +217,21 @@ def cmd_rename_match() -> None:
 def cmd_optimize() -> None:
     """Entry point for twat-image-optimize."""
     fire.Fire(optimize, name="twat-image-optimize")
+
+
+def cmd_rmbg() -> None:
+    """Entry point for twat-image-rmbg."""
+    fire.Fire(rmbg, name="twat-image-rmbg")
+
+
+def cmd_mask() -> None:
+    """Entry point for twat-image-mask."""
+    fire.Fire(mask, name="twat-image-mask")
+
+
+def cmd_unibg() -> None:
+    """Entry point for twat-image-unibg."""
+    fire.Fire(unibg, name="twat-image-unibg")
 
 
 def cmd_normalize() -> None:

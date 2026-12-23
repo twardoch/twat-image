@@ -101,7 +101,13 @@ def save_image(image: Image.Image, path: str | Path, *, overwrite: bool = False,
 
 
 def plan_outputs(
-    sources: Sequence[Path], output: str | Path | None, tag: str, *, ext: str | None = None, overwrite: bool = False
+    sources: Sequence[Path],
+    output: str | Path | None,
+    tag: str,
+    *,
+    ext: str | None = None,
+    overwrite: bool = False,
+    joiner: str = "-",
 ) -> list[Path]:
     """Name one output per input and fail before writing anything if any is unusable.
 
@@ -115,7 +121,7 @@ def plan_outputs(
     elif target:
         outputs = [target / f"{src.stem}{ext or src.suffix}" for src in sources]
     else:
-        outputs = [src.with_name(f"{src.stem}-{tag}{ext or src.suffix}") for src in sources]
+        outputs = [src.with_name(f"{src.stem}{joiner}{tag}{ext or src.suffix}") for src in sources]
     if len({str(p).lower() for p in outputs}) != len(outputs):
         msg = "several inputs map to the same output name"
         raise ValueError(msg)

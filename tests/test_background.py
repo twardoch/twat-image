@@ -1,0 +1,68 @@
+# this_file: tests/test_background.py
+import sys
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from twat_image import background
+
+
+def _scene() -> Image.Image:
+    image = Image.new("RGB", (10, 10), (200, 210, 220))
+    image.paste(Image.new("RGB", (4, 4), "red"), (3, 3))
+    return image
+
+
+def _mask() -> Image.Image:
+    mask = Image.new("L", (10, 10), 0)
+    mask.paste(255, (3, 3, 7, 7))
+    return mask
+
+
+@pytest.fixture
+def fake_vision(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(background, "vision_mask", lambda _: _mask())
+
+
+@pytest.mark.parametrize(("grow", "expected"), [(0, 16), (1, 36), (-1, 4)])
+def test_adjust_mask_when_grow_or_shrink_then_area_changes(grow: int, expected: int) -> None:
+    result = background.adjust_mask(_mask(), grow=grow)
+    assert result.histogram()[255] == expected
+
+
+def test_cut_out_then_background_transparent() -> None:
+    result = background.cut_out(_scene(), _mask())
+    assert result.getpixel((0, 0))[3] == 0
+    assert result.getpixel((4, 4)) == (255, 0, 0, 255)
+
+
+def test_unify_background_when_white_then_background_white_subject_kept() -> None:
+    result = background.unify_background(_scene(), _mask(), color="white", strength=100)
+    assert result.getpixel((0, 0)) == (255, 255, 255)
+    assert result.getpixel((4, 4)) == (255, 0, 0)
+
+
+def test_unify_background_when_no_color_then_mean_of_background() -> None:
+    scene = _scene()
+    scene.putpixel((0, 0), (100, 100, 100))
+    result = background.unify_background(scene, _mask(), strength=100)
+    assert result.getpixel((0, 0)) == result.getpixel((9, 9))
+
+
+def test_background_verbs_write_expected_files(tmp_path: Path, fake_vision: None) -> None:
+    _scene().save(tmp_path / "a.jpg")
+    [cut] = background.rmbg(tmp_path / "a.jpg")
+    assert Path(cut).name == "a_rmbg.png"
+    assert Image.open(cut).getpixel((0, 0))[3] == 0
+    [mask] = background.mask(tmp_path / "a.jpg")
+    assert Image.open(mask).mode == "L"
+    [flat] = background.unibg(tmp_path / "a.jpg", color="black", strength=100)
+    assert max(Image.open(flat).getpixel((0, 0))) < 10
+
+
+def test_vision_mask_when_not_installed_then_names_extra(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "Vision", None)
+    _scene().save(tmp_path / "a.png")
+    with pytest.raises(ImportError, match=r"twat-image\[macos\]"):
+        background.rmbg(tmp_path / "a.png")
