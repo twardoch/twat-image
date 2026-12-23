@@ -377,3 +377,14 @@ def test_rename_when_undo_interrupted_after_move_then_finish_restoring(
     with pytest.raises(OSError):
         similarity._rename([(source, target)], apply=True)
     assert list(tmp_path.iterdir()) == [source] and _level(source) == 50
+
+
+def test_reserve_when_on_windows_then_leave_name_free_for_rename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "new.png"
+    with monkeypatch.context() as patch:
+        patch.setattr(similarity.os, "name", "nt")
+        with similarity._reserve(target):
+            present = os.path.lexists(target)
+    assert not present

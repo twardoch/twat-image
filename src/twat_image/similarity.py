@@ -71,6 +71,10 @@ def _occupied(target: Path, moves: dict[Path, Path]) -> bool:
 @contextmanager
 def _reserve(target: Path) -> Iterator[None]:
     """Claim the name exclusively, removing only our empty file if the move fails."""
+    if os.name == "nt":
+        # os.rename refuses an existing target on Windows, so a placeholder would block our own move.
+        yield
+        return
     fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
         yield

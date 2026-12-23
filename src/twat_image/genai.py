@@ -35,7 +35,8 @@ def _image_backends() -> dict[str, set[str]]:
 
 
 def _backend(name: str | None, operation: str | None = None) -> str:
-    name = name or os.getenv("TWAT_IMAGE_BACKEND") or "gemini"
+    if name is None:
+        name = os.getenv("TWAT_IMAGE_BACKEND") or "gemini"
     suitable = [key for key, ops in _image_backends().items() if operation is None or operation in ops]
     if name not in suitable:
         msg = f"Backend {name!r} does not support {operation or 'image generation or editing'}. Choose from {', '.join(suitable)}."
@@ -61,11 +62,21 @@ def backends() -> None:
         print(name, *sorted(operations))
 
 
+def _makes_images(model: dict[str, Any]) -> bool:
+    """Use whichever label the backend supplies. Unlabelled models are kept."""
+    operations = model.get("operations", model.get("operation"))
+    if operations is not None:
+        return bool(_IMAGE_OPS.intersection([operations] if isinstance(operations, str) else operations))
+    if kind := model.get("kind"):
+        return "image" in kind.lower()
+    tool = model.get("tool", "").lower()
+    return "video" not in tool and "audio" not in tool
+
+
 def models(backend: str) -> None:
     """List image model IDs from one backend."""
     for model in _load_genai().list_models(_backend(backend)):
-        operations = model.get("operations", model.get("operation"))
-        if operations is None or _IMAGE_OPS.intersection([operations] if isinstance(operations, str) else operations):
+        if _makes_images(model):
             print(model["id"])
 
 

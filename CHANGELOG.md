@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python 3.12 or later and `twat>=3.0.0`. The host validates arguments before dispatch. Help never runs
   the command. Repeated options exit with status 2. Only `generate` and `edit` forward extra backend options. Use full names such as
   `--output`. Paths and prompts stay literal, including `2024_01`. Use `--` before literal arguments.
+- `models` hides models that a backend labels as video or audio. An empty `--backend` is an error.
+- `rename-match` works on Windows, where the reserved target name used to block the move itself.
 - `scale`, `crop`, `outcrop`, `normalize` and `convert` now take `INPUTS...` and `--output` instead of
   `INPUT OUTPUT`; `crop` takes `--box L,T,R,B` instead of four positionals.
 - No command overwrites a file without `--overwrite`; `dedup`, `sort` and `rename-match` need `--apply`.

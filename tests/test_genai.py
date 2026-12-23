@@ -190,3 +190,28 @@ def test_reserved_option_when_conflicting_then_refuse_before_submission(
         cli(*args, "--prompt=test")
     assert args[-1].partition("=")[0] in capsys.readouterr().err
     api.generate.assert_not_called()
+
+
+def test_backend_when_explicitly_empty_then_reject_instead_of_using_default(
+    api: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWAT_IMAGE_BACKEND", "gemini")
+    with pytest.raises(ValueError, match="does not support"):
+        generate_image("sky", backend="")
+    api.generate.assert_not_called()
+
+
+def test_models_when_labelled_by_kind_or_tool_then_list_only_image_models(
+    api: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.list_models.return_value = [
+        {"id": "a", "kind": "images"},
+        {"id": "b", "kind": "video"},
+        {"id": "c", "kind": "image"},
+        {"id": "d", "tool": "create-video"},
+        {"id": "e", "tool": "create-audio"},
+        {"id": "f", "tool": "create-image"},
+        {"id": "g"},
+    ]
+    cli("models", "gemini")
+    assert capsys.readouterr().out.split() == ["a", "c", "f", "g"]
