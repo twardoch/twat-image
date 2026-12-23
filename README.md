@@ -4,7 +4,7 @@ this_file: README.md
 
 # twat-image
 
-[![CI](https://github.com/twardoch/twat-image/actions/workflows/ci.yml/badge.svg)](https://github.com/twardoch/twat-image/actions/workflows/ci.yml)
+[![CI](https://github.com/twardoch/twat-image/actions/workflows/push.yml/badge.svg)](https://github.com/twardoch/twat-image/actions/workflows/push.yml)
 [![PyPI](https://img.shields.io/pypi/v/twat-image)](https://pypi.org/project/twat-image/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
