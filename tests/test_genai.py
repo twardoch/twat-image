@@ -229,3 +229,17 @@ def test_generate_when_backend_only_quotes_then_print_quote_and_fail(
     streams = capsys.readouterr()
     assert stop.value.code == 1 and not streams.out
     assert "quote-001" in streams.err and '"credits": 20' in streams.err and "hidden" not in streams.err
+
+
+@pytest.mark.parametrize("job_id", [None, "t2i:next"])
+@pytest.mark.parametrize("command", ["generate", "query"])
+def test_job_when_part_failed_then_keep_paths_report_and_fail(
+    api: SimpleNamespace, capsys: pytest.CaptureFixture[str], command: str, job_id: str | None
+) -> None:
+    result = api.result
+    result.job_id, result.raw = job_id, {"failures": ["Job 2: policy"], "token": "hidden"}
+    with pytest.raises(SystemExit, match=r"^1$"):
+        cli(*{"generate": ("generate", "--prompt=test"), "query": ("query", "gemini", "first")}[command])
+    out, err = capsys.readouterr()
+    assert out == "one.png\ntwo.png\n" and "Job 2: policy" in err and "hidden" not in err
+    assert ("twat-image query gemini t2i:next" in err) is bool(job_id)

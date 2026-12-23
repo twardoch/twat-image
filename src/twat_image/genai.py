@@ -83,15 +83,17 @@ def models(backend: str) -> None:
 def _report(result: MediaResult) -> None:
     for path in result.files:
         print(path)
+    failures = result.raw.get("failures", ())
+    for failure in failures:
+        print(failure, file=sys.stderr)
     if result.job_id:
         command = shlex.join(["twat-image", "query", result.backend, result.job_id])
         print(f"Job pending. Collect it with {command}", file=sys.stderr)
-        if not result.files:
-            raise SystemExit(1)
     elif not result.files:
         # Pika answers with a quote that needs approval. Other raw fields can hold credentials.
         reply = {key: result.raw[key] for key in ("quote", "request_id") if key in result.raw}
         print(f"{result.backend} returned no image. {json.dumps(reply) if reply else ''}".rstrip(), file=sys.stderr)
+    if failures or not result.files:
         raise SystemExit(1)
 
 

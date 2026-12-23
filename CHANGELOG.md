@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `twat-genai[all]>=3.0.0` through the `genai` or `all` extra. Generation supports dry runs and
   prints saved paths to stdout. Pending jobs print a collection command on stderr.
   Both generation and editing passed dry runs with network access blocked.
+  When only part of a job fails, saved paths stay on stdout, the failures go to stderr and the exit status is 1.
 - Batch verbs for files or folders: `recanvas`, `border`, `quart`, `dpi`, `gray`, `matte`, `flatten`, `repalette`,
   `colormatch`, `halftone`, `colsep`, `scanify`, `dedup`, `sort`, `rename-match`, `optimize`, `rmbg`, `mask`,
   `unibg`, `psd-build`, `psd-layers`, `proxy-split`, `proxy-delta`, `proxy-merge`.
