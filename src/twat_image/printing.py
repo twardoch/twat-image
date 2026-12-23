@@ -11,19 +11,21 @@ import numpy as np
 from PIL import Image
 
 from twat_image.files import (
+    ALPHA_SUFFIXES,
     ColorValue,
     check_outputs,
     coerce_color,
     expand_inputs,
     load_image,
+    relative_parent,
     require,
     run_batch,
     save_image,
 )
+from twat_image.pixels import copy_metadata, to_8bit
 
 SEPARATION_MODES = ("rgb", "cmyk", "dom", "sep")
 MAX_RGB_DISTANCE = math.sqrt(3 * 255**2)
-ALPHA_SUFFIXES = (".png", ".webp", ".tif", ".tiff", ".gif")
 
 
 def _rounded_wave(position: float, period: float, radius: float) -> float:
@@ -59,7 +61,7 @@ def halftone_image(
     if interval <= 0:
         msg = "interval must be positive"
         raise ValueError(msg)
-    values = np.asarray(image.convert("L"), dtype=np.float64) / 255.0
+    values = np.asarray(to_8bit(image).convert("L"), dtype=np.float64) / 255.0
     if invert:
         values = 1.0 - values
     height, width = values.shape
@@ -98,7 +100,7 @@ def plate_names(mode: str, colors: Sequence[ColorValue], num: int) -> list[str]:
 
 def _densities(
     pixels: np.ndarray, mode: str, colors: Sequence[ColorValue], num: int
-) -> list[tuple[str, np.ndarray, tuple[int, ...]]]:
+) -> Sequence[tuple[str, np.ndarray, tuple[int, ...]]]:
     """List ``(name, density 0..1, ink colour)`` for each plate."""
     if mode == "rgb":
         inks = (("red", (255, 0, 0)), ("green", (0, 255, 0)), ("blue", (0, 0, 255)))
@@ -124,7 +126,11 @@ def _densities(
         ]
     cluster = require("scipy.cluster.vq", "color")
     flat = pixels.reshape(-1, 3)
-    centers, labels = cluster.kmeans2(flat, num, minit="++", seed=42)
+    try:
+        centers, labels = cluster.kmeans2(flat, num, minit="++", seed=42, missing="raise")
+    except cluster.ClusterError as exc:
+        msg = "empty dominant colour cluster, reduce --num"
+        raise ValueError(msg) from exc
     order = np.argsort(np.bincount(labels, minlength=num))[::-1]
     sigma = MAX_RGB_DISTANCE * 0.1
     return [
@@ -135,6 +141,13 @@ def _densities(
         )
         for rank, i in enumerate(order, start=1)
     ]
+
+
+def _check_num(image: Image.Image, num: int) -> None:
+    """Bound the requested plate count before allocating the list of output names."""
+    if type(num) is not int or not 1 <= num <= image.width * image.height:
+        msg = "--num must be a positive integer no greater than the pixel count"
+        raise ValueError(msg)
 
 
 def separations(
@@ -158,7 +171,13 @@ def separations(
     if alpha and alphaneg:
         msg = "choose alpha or alphaneg, not both"
         raise ValueError(msg)
-    pixels = np.asarray(image.convert("RGB"), dtype=np.float64)
+    rgb = to_8bit(image).convert("RGB")
+    if mode == "dom":
+        _check_num(rgb, num)
+        if num > 1 and rgb.getcolors(num - 1) is not None:
+            msg = "--num cannot exceed the number of distinct colours"
+            raise ValueError(msg)
+    pixels = np.asarray(rgb, dtype=np.float64)
     plates: dict[str, Image.Image] = {}
     for name, density, ink in _densities(pixels, mode, colors, num):
         level = np.clip(density * 255, 0, 255).astype(np.uint8)
@@ -171,7 +190,7 @@ def separations(
             data = 255 * (1 - density[..., None]) + np.array(ink) * density[..., None]
         else:
             data = density[..., None] * np.array(ink)
-        plates[name] = Image.fromarray(np.clip(data, 0, 255).astype(np.uint8))
+        plates[name] = copy_metadata(image, Image.fromarray(np.clip(data, 0, 255).astype(np.uint8)))
     return plates
 
 
@@ -189,6 +208,7 @@ def halftone(
     fg: int = 255,
     output: str | Path | None = None,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Line-screen halftone: line thickness follows brightness."""
 
@@ -207,7 +227,7 @@ def halftone(
             fg=fg,
         )
 
-    return run_batch(inputs, output, "halftone", transform, overwrite=overwrite)
+    return run_batch(inputs, output, "halftone", transform, overwrite=overwrite, recursive=recursive)
 
 
 def colsep(
@@ -220,16 +240,21 @@ def colsep(
     alphaneg: bool = False,
     output: str | Path | None = None,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Write colour separations as ``<stem>_<plate>.<ext>`` next to the input or into ``--output``."""
     targets = colors.split(",") if isinstance(colors, str) else [colors] if isinstance(colors, int) else list(colors)
     targets = [c for c in targets if c != ""]
-    sources = expand_inputs(inputs)
+    sources = expand_inputs(inputs, recursive=recursive, output=output)
+    roots = inputs if recursive else ()
     names = []
     for source in sources:
+        if mode == "dom":
+            with Image.open(source) as image:
+                _check_num(image, num)
         keeps_alpha = source.suffix.lower() in ALPHA_SUFFIXES
         ext = source.suffix if keeps_alpha or not (alpha or alphaneg) else ".png"
-        folder = Path(str(output) if output else source.parent)
+        folder = Path(output).expanduser() / relative_parent(source, roots) if output else source.parent
         names += [folder / f"{source.stem}_{plate}{ext}" for plate in plate_names(mode, targets, num)]
     remaining = iter(check_outputs(names, sources, overwrite=overwrite))
     written: list[str] = []

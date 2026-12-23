@@ -4,13 +4,13 @@
 from __future__ import annotations
 
 import io
-from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageChops, ImageFilter
 
-from twat_image.files import ColorValue, coerce_color, expand_inputs, load_image, plan_outputs, require, save_image
+from twat_image.files import ColorValue, coerce_color, require, run_batch
+from twat_image.pixels import to_8bit
 
 
 def vision_mask(image: Image.Image) -> Image.Image:
@@ -18,7 +18,7 @@ def vision_mask(image: Image.Image) -> Image.Image:
     names = ("Vision", "AppKit", "Quartz", "Foundation")
     vision, appkit, quartz, foundation = (require(name, "macos") for name in names)
     encoded = io.BytesIO()
-    image.save(encoded, format="PNG")
+    to_8bit(image).save(encoded, format="PNG")
     data = encoded.getvalue()
     ns_data = foundation.NSData.dataWithBytes_length_(data, len(data))
     request = vision.VNGenerateForegroundInstanceMaskRequest.alloc().init()
@@ -50,9 +50,9 @@ def adjust_mask(mask: Image.Image, *, grow: int = 0, blur: int = 0) -> Image.Ima
 
 
 def cut_out(image: Image.Image, mask: Image.Image) -> Image.Image:
-    """Use the mask as the alpha channel."""
-    result = image.convert("RGBA")
-    result.putalpha(mask)
+    """Keep only the subject coverage already visible in the source."""
+    result = to_8bit(image).convert("RGBA")
+    result.putalpha(ImageChops.multiply(result.getchannel("A"), mask))
     return result
 
 
@@ -69,7 +69,7 @@ def unify_background(
     ``strength`` percent of the background pixels closest to the target become the
     target; the rest are blended by the same amount. ``keep`` protects the subject.
     """
-    pixels = np.asarray(image.convert("RGB"), dtype=np.float64)
+    pixels = np.asarray(to_8bit(image).convert("RGB"), dtype=np.float64)
     behind = np.asarray(mask) < 128
     result = pixels.copy()
     if behind.any():
@@ -85,44 +85,39 @@ def unify_background(
     return Image.fromarray(np.clip(np.round(result), 0, 255).astype(np.uint8))
 
 
-def _apply(
-    inputs: tuple[str, ...],
-    render: Callable[[Image.Image, Image.Image], Image.Image],
-    *,
-    output: str | Path | None,
-    overwrite: bool,
-    tag: str,
-    ext: str | None,
-) -> list[str]:
-    sources = expand_inputs(inputs)
-    targets = plan_outputs(sources, output, tag, ext=ext, overwrite=overwrite, joiner="_")
-    written = []
-    for source, target in zip(sources, targets, strict=True):
-        image = load_image(source)
-        written.append(str(save_image(render(image, vision_mask(image)), target, overwrite=overwrite)))
-    return written
-
-
 def rmbg(
-    *inputs: str, grow: int = 0, blur: int = 0, output: str | Path | None = None, overwrite: bool = False
+    *inputs: str,
+    grow: int = 0,
+    blur: int = 0,
+    output: str | Path | None = None,
+    overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Remove the background (macOS): write ``<stem>_rmbg.png`` with transparency."""
 
-    def render(image: Image.Image, mask: Image.Image) -> Image.Image:
-        return cut_out(image, adjust_mask(mask, grow=grow, blur=blur))
+    def render(image: Image.Image) -> Image.Image:
+        image = to_8bit(image)
+        return cut_out(image, adjust_mask(vision_mask(image), grow=grow, blur=blur))
 
-    return _apply(inputs, render, output=output, overwrite=overwrite, tag="rmbg", ext="png")
+    return run_batch(
+        inputs, output, "rmbg", render, overwrite=overwrite, joiner="_", alpha=True, ext="png", recursive=recursive
+    )
 
 
 def mask(
-    *inputs: str, grow: int = 0, blur: int = 0, output: str | Path | None = None, overwrite: bool = False
+    *inputs: str,
+    grow: int = 0,
+    blur: int = 0,
+    output: str | Path | None = None,
+    overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Save the subject mask (macOS) as a grayscale PNG."""
 
-    def render(image: Image.Image, found: Image.Image) -> Image.Image:
-        return adjust_mask(found, grow=grow, blur=blur)
+    def render(image: Image.Image) -> Image.Image:
+        return adjust_mask(vision_mask(image), grow=grow, blur=blur)
 
-    return _apply(inputs, render, output=output, overwrite=overwrite, tag="mask", ext="png")
+    return run_batch(inputs, output, "mask", render, overwrite=overwrite, joiner="_", ext="png", recursive=recursive)
 
 
 def unibg(
@@ -134,13 +129,16 @@ def unibg(
     keep_foreground: bool = False,
     output: str | Path | None = None,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Make the background uniform (macOS) without cutting the subject out."""
 
-    def render(image: Image.Image, found: Image.Image) -> Image.Image:
+    def render(image: Image.Image) -> Image.Image:
+        image = to_8bit(image)
+        found = vision_mask(image)
         adjusted = adjust_mask(found, grow=grow, blur=blur)
         return unify_background(
             image, adjusted, color=color, strength=strength, keep=found if keep_foreground else None
         )
 
-    return _apply(inputs, render, output=output, overwrite=overwrite, tag="unibg", ext=None)
+    return run_batch(inputs, output, "unibg", render, overwrite=overwrite, joiner="_", ext=None, recursive=recursive)

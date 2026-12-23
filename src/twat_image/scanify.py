@@ -11,7 +11,15 @@ import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
 
 from twat_image.alpha import flatten_onto
-from twat_image.files import check_outputs, expand_inputs, load_image, plan_outputs, save_image
+from twat_image.files import (
+    check_outputs,
+    expand_inputs,
+    load_image,
+    plan_outputs,
+    relative_parent,
+    save_image,
+)
+from twat_image.pixels import copy_metadata
 
 Range = tuple[float, float]
 
@@ -110,9 +118,11 @@ def scanify(
     vignette: float = 0.08,
     output: str | Path | None = None,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Write ``<stem>-scan.jpg``; with ``--mix N`` write N variants with different scanner profiles."""
-    sources = expand_inputs(inputs)
+    sources = expand_inputs(inputs, recursive=recursive, output=output)
+    roots = inputs if recursive else ()
     fixed = ScanSettings(rotation, blur, noise, brightness, contrast, quality, cast, vignette)
     if any(len(bounds) != 2 for bounds in astuple(fixed)[:6]):
         msg = "ranges take two numbers, for example --rotation -1,1"
@@ -120,7 +130,8 @@ def scanify(
     if mix:
         targets = check_outputs(
             [
-                Path(str(output) if output else src.parent) / f"{src.stem}-scan-{n:03d}.jpg"
+                (Path(str(output)).expanduser() / relative_parent(src, roots) if output else src.parent)
+                / f"{src.stem}-scan-{n:03d}.jpg"
                 for src in sources
                 for n in range(1, mix + 1)
             ],
@@ -128,7 +139,7 @@ def scanify(
             overwrite=overwrite,
         )
     else:
-        targets = plan_outputs(sources, output, "scan", ext="jpg", overwrite=overwrite)
+        targets = plan_outputs(sources, output, "scan", ext="jpg", overwrite=overwrite, roots=roots)
     written: list[str] = []
     remaining = iter(targets)
     for source in sources:
@@ -137,5 +148,11 @@ def scanify(
             settings = variant_settings(index) if mix else fixed
             page, jpeg_quality = scanify_image(image, settings, seed=None if seed is None else seed + index)
             target = next(remaining)
-            written.append(str(save_image(page, target, overwrite=overwrite, quality=jpeg_quality, optimize=True)))
+            written.append(
+                str(
+                    save_image(
+                        copy_metadata(image, page), target, overwrite=overwrite, quality=jpeg_quality, optimize=True
+                    )
+                )
+            )
     return written

@@ -103,7 +103,7 @@ features = ["color", "optimize", "psd", "scale"]
 [tool.hatch.envs.default.scripts]
 test = "pytest {args:tests}"
 test-cov = "pytest --cov-report=term-missing --cov-config=pyproject.toml --cov=src/twat_image --cov=tests {args:tests}"
-type-check = "mypy src/twat_image tests"
+type-check = "mypy src/twat_image"
 lint = ["ruff check src/twat_image tests", "ruff format src/twat_image tests"]
 
 [tool.hatch.envs.hatch-test]

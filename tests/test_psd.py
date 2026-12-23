@@ -33,7 +33,15 @@ def test_parse_layer_when_opacity_not_number_then_error() -> None:
 
 
 @pytest.mark.parametrize(
-    ("size", "expected"), [("first", (4, 2)), ("min", (3, 2)), ("max", (4, 6)), ("10x5", (10, 5)), ((7, 8), (7, 8))]
+    ("size", "expected"),
+    [
+        ("first", (4, 2)),
+        ("min", (3, 2)),
+        ("max", (4, 6)),
+        ("10x5", (10, 5)),
+        ("2000;1500", (2000, 1500)),
+        ((7, 8), (7, 8)),
+    ],
 )
 def test_canvas_size_when_option_then_dimensions(size: object, expected: tuple[int, int]) -> None:
     assert psd.canvas_size([(4, 2), (3, 6)], size) == expected

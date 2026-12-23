@@ -25,8 +25,9 @@ def test_matte_when_sizes_differ_then_error() -> None:
 def test_flatten_when_transparent_then_background_color(tmp_path: Path) -> None:
     Image.new("RGBA", (2, 2), (0, 0, 0, 0)).save(tmp_path / "a.png")
     [written] = alpha.flatten(tmp_path / "a.png", color="00ff00")
-    assert Image.open(written).mode == "RGB"
-    assert Image.open(written).getpixel((0, 0)) == (0, 255, 0)
+    with Image.open(written) as result:
+        assert result.mode == "RGB"
+        assert result.getpixel((0, 0)) == (0, 255, 0)
 
 
 @pytest.mark.parametrize("contrast", ["autocontrast", "equalize", "sigmoid", "none"])
@@ -67,7 +68,8 @@ def test_gray2alpha_when_output_exists_then_refuses(tmp_path: Path) -> None:
     with pytest.raises(FileExistsError):
         gray2alpha(tmp_path / "a.png", tmp_path / "b.png")
     gray2alpha(tmp_path / "a.png", tmp_path / "b.png", color=0, overwrite=True)
-    assert Image.open(tmp_path / "b.png").mode == "RGBA"
+    with Image.open(tmp_path / "b.png") as result:
+        assert result.mode == "RGBA"
 
 
 def test_gray2alpha_when_folder_then_converts_each(tmp_path: Path) -> None:
@@ -76,3 +78,42 @@ def test_gray2alpha_when_folder_then_converts_each(tmp_path: Path) -> None:
     Image.new("L", (2, 2), 0).save(source / "a.jpg")
     gray2alpha(source, tmp_path / "out")
     assert Image.open(tmp_path / "out" / "a.png").getpixel((0, 0))[3] == 255
+
+
+def test_to_gray_when_16bit_then_scaled_samples() -> None:
+    image = Image.new("I;16", (4, 1))
+    image.putdata([0, 256, 32768, 65535])
+    assert alpha.to_gray(image, contrast="none").tobytes() == bytes([0, 1, 128, 255])
+
+
+def test_to_gray_when_untagged_cmyk_then_error() -> None:
+    with pytest.raises(ValueError, match="CMYK"):
+        alpha.to_gray(Image.new("CMYK", (1, 1)))
+
+
+def test_alpha_required_when_jpeg_then_reject_before_write(tmp_path: Path) -> None:
+    source = str(tmp_path / "source.png")
+    Image.new("L", (2, 2)).save(source)
+    target = tmp_path / "cut.jpg"
+    with pytest.raises(ValueError, match=r"(?i)alpha"):
+        alpha.gray(source, alpha=True, output=target)
+    with pytest.raises(ValueError, match=r"(?i)alpha"):
+        alpha.matte(source, source, output=target)
+    assert not target.exists()
+
+
+def test_flatten_when_tiff_then_stays_tiff(tmp_path: Path) -> None:
+    source = tmp_path / "transparent.tiff"
+    Image.new("RGBA", (2, 1)).save(source)
+    [written] = alpha.flatten(str(source))
+    with Image.open(written) as result:
+        assert result.format == "TIFF" and result.getpixel((0, 0)) == (255, 255, 255)
+
+
+@pytest.mark.filterwarnings("error")
+def test_to_gray_when_palette_alpha_then_luminance_without_warnings() -> None:
+    image = Image.new("P", (2, 1))
+    image.putpalette([255, 0, 0, 0, 0, 255])
+    image.putpixel((1, 0), 1)
+    image.info["transparency"] = bytes([0, 120])
+    assert alpha.to_gray(image, contrast="none").tobytes() == bytes([76, 29])

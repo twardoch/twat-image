@@ -87,3 +87,42 @@ def test_normalize_verb_writes_stretched_copy(tmp_path: Path) -> None:
     image.save(tmp_path / "a.png")
     [written] = color.normalize(tmp_path / "a.png")
     assert Image.open(written).getextrema() == (0, 255)
+
+
+def test_normalize_image_when_palette_alpha_then_table_preserved() -> None:
+    image = Image.new("P", (2, 1))
+    image.putpalette([255, 0, 0, 0, 0, 255])
+    image.putpixel((1, 0), 1)
+    image.info["transparency"] = bytes([0, 120])
+    result = color.normalize_image(image, autocontrast=False)
+    assert result.tobytes() == image.convert("RGBA").tobytes()
+
+
+@pytest.mark.parametrize("mode", ["LA", "La"])
+def test_normalize_image_when_gray_alpha_then_alpha_preserved(mode: str) -> None:
+    image = Image.new("LA", (1, 1), (255, 128)).convert(mode)
+    result = color.normalize_image(image, autocontrast=False)
+    assert result.convert("RGBA").getpixel((0, 0)) == (255, 255, 255, 128)
+
+
+def test_normalize_image_when_16bit_then_scaled_samples() -> None:
+    image = Image.fromarray(np.array([[0, 256, 32768, 65535]], dtype=np.uint16))
+    assert color.normalize_image(image, autocontrast=False).tobytes() == bytes([0, 1, 128, 255])
+
+
+def test_normalize_when_recursive_then_excludes_nested_output(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    for folder in ("one", "two", "out"):
+        (tmp_path / folder).mkdir()
+        Image.new("L", (2, 2), 50).save(tmp_path / folder / "a.png")
+    written = color.normalize(str(tmp_path), recursive=True, output=out)
+    assert sorted(Path(path).relative_to(out).as_posix() for path in written) == ["one/a.png", "two/a.png"]
+    assert all(Image.open(path).getpixel((0, 0)) == 50 for path in written)
+
+
+def test_normalize_image_when_16bit_keyed_then_alpha_uses_original_samples() -> None:
+    image = Image.fromarray(np.array([[256, 257, 32768]], dtype=np.uint16))
+    image.info["transparency"] = 256
+    result = color.normalize_image(image, autocontrast=False)
+    assert result.getchannel("A").tobytes() == bytes([0, 255, 255])
+    assert result.getchannel("R").tobytes() == bytes([1, 1, 128])

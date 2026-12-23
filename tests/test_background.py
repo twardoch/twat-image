@@ -58,7 +58,8 @@ def test_background_verbs_write_expected_files(tmp_path: Path, fake_vision: None
     assert Path(cut).name == "a_rmbg.png"
     assert Image.open(cut).getpixel((0, 0))[3] == 0
     [mask] = background.mask(tmp_path / "a.jpg")
-    assert Image.open(mask).mode == "L"
+    with Image.open(mask) as result:
+        assert result.mode == "L"
     [flat] = background.unibg(tmp_path / "a.jpg", color="black", strength=100)
     assert max(Image.open(flat).getpixel((0, 0))) < 10
 
@@ -84,3 +85,22 @@ def test_vision_mask_passes_no_options_and_resizes_mask(monkeypatch: pytest.Monk
     mask = background.vision_mask(_scene())
     assert mask.size == (10, 10) and mask.getextrema() == (255, 255)
     assert handler.call_args.args[1] is None
+
+
+def test_cut_out_when_existing_alpha_then_multiplies_coverage() -> None:
+    image = Image.new("RGBA", (2, 1), (0, 0, 255, 0))
+    image.putpixel((1, 0), (255, 0, 0, 128))
+    mask = Image.new("L", (2, 1), 255)
+    mask.putpixel((1, 0), 128)
+    result = background.cut_out(image, mask)
+    assert result.getchannel("A").tobytes() == bytes([0, 64])
+
+
+@pytest.mark.parametrize("color", ["white", "black"])
+def test_unibg_when_preset_options_then_keeps_subject(tmp_path: Path, fake_vision: None, color: str) -> None:
+    source = tmp_path / "scene.png"
+    _scene().save(source)
+    [written] = background.unibg(str(source), color=color, strength=100, blur=30, grow=-20, keep_foreground=True)
+    with Image.open(written) as result:
+        assert result.getpixel((0, 0)) == (255 if color == "white" else 0,) * 3
+        assert result.getpixel((4, 4)) == (255, 0, 0)

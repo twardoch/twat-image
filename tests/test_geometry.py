@@ -1,10 +1,12 @@
 # this_file: tests/test_geometry.py
+import sys
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
 from twat_image import geometry
+from twat_image.__main__ import main
 
 
 def _quadrants(size: int = 8) -> Image.Image:
@@ -88,3 +90,56 @@ def test_quart_verb_then_four_numbered_files(tmp_path: Path) -> None:
     written = geometry.quart(tmp_path / "q.png")
     assert [Path(p).name for p in written] == ["q-1.png", "q-2.png", "q-3.png", "q-4.png"]
     assert Image.open(written[1]).getpixel((0, 0)) == (0, 128, 0)
+
+
+def test_crop_box_when_zero_axis_then_keep_original_dimension() -> None:
+    assert geometry.crop_box((200, 200), size="0x100") == (0, 50, 200, 150)
+    assert geometry.crop_box((200, 200), size="100x0") == (50, 0, 150, 200)
+    with pytest.raises(ValueError, match="positive"):
+        geometry.crop_box((200, 200), ratio="0:1")
+
+
+@pytest.mark.parametrize("size", [0, -1])
+def test_recanvas_when_dimension_nonpositive_then_error(size: int) -> None:
+    with pytest.raises(ValueError, match="positive"):
+        geometry.recanvas(_quadrants(), width=size)
+
+
+def test_resize_canvas_when_centered_through_fire_then_crop_and_pad(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, result = tmp_path / "row.png", tmp_path / "canvas.png"
+    row = Image.new("L", (5, 1))
+    row.putdata([10, 20, 30, 40, 50])
+    row.save(source)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["twat-image", "recanvas", str(source), "--width=4", "--height=3", "--center", "--output", str(result)],
+    )
+    main()
+    with Image.open(result) as image:
+        assert image.size == (4, 3)
+        assert [image.getpixel((x, 1)) for x in range(4)] == [(v, v, v, 255) for v in (10, 20, 30, 40)]
+        assert image.getchannel("A").crop((0, 0, 4, 1)).getextrema() == (0, 0)
+        assert image.getchannel("A").crop((0, 2, 4, 3)).getextrema() == (0, 0)
+
+
+def test_crop_recursive_when_nested_output_then_relative_sources_only(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    for folder in ("one", "two", "out"):
+        (tmp_path / folder).mkdir()
+        _quadrants().save(tmp_path / folder / "a.png")
+    written = geometry.crop(str(tmp_path), ratio="1:2", output=out, recursive=True)
+    assert [Path(path).relative_to(out).as_posix() for path in written] == ["one/a.png", "two/a.png"]
+    for path in written:
+        with Image.open(path) as result:
+            assert result.size == (4, 8)
+
+
+def test_outcrop_when_no_margins_then_square_unchanged(tmp_path: Path) -> None:
+    source = tmp_path / "a.png"
+    _quadrants().save(source)
+    [result] = geometry.outcrop(str(source))
+    with Image.open(result) as image:
+        assert image.size == (8, 8)

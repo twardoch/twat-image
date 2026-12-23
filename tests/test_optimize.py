@@ -76,7 +76,8 @@ def test_optimize_when_pngquant_present_then_used_with_quality(tmp_path: Path, m
 
     def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
         calls.append(cmd)
-        Image.new("P", (1, 1)).save(cmd[cmd.index("--output") + 1])
+        with Image.open(cmd[-1]) as image:
+            image.quantize(32).save(cmd[cmd.index("--output") + 1])
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}" if name == "pngquant" else None)
@@ -96,3 +97,174 @@ def test_optimize_when_no_tool_then_error_names_extra(tmp_path: Path, monkeypatc
 def test_optimize_when_bad_option_then_error(tmp_path: Path, kwargs: dict) -> None:
     with pytest.raises(ValueError, match=r"level|quality"):
         optimize.optimize(_bloated(tmp_path / "a.png"), **kwargs)
+
+
+def test_optimize_when_inplace_and_output_then_reject(tmp_path: Path) -> None:
+    source = _bloated(tmp_path / "a.png")
+    before = source.read_bytes()
+    with pytest.raises(ValueError, match="output"):
+        optimize.optimize(source, output=tmp_path / "copy.png", inplace=True)
+    assert source.read_bytes() == before
+
+
+def test_optimize_when_jpeg_input_then_refuse_before_writing(tmp_path: Path) -> None:
+    source = _noise(tmp_path / "a.png")
+    target = tmp_path / "a.jpg"
+    Image.new("RGB", (4, 4), "red").save(target)
+    before = [p.read_bytes() for p in (source, target)]
+    with pytest.raises(ValueError, match=r"input|convert"):
+        optimize.optimize(source, target, inplace=True, jpeg=True, overwrite=True)
+    assert [p.read_bytes() for p in (source, target)] == before
+
+
+@pytest.mark.parametrize("link", [True, False])
+def test_optimize_when_late_jpeg_collision_then_keep_batch(tmp_path: Path, link: bool) -> None:
+    a = _noise(tmp_path / "a.png")
+    b = _noise(tmp_path / "b.png")
+    other = tmp_path / "b.jpg"
+    if link:
+        other.hardlink_to(a)
+    else:
+        Image.new("RGB", (1, 1), "blue").save(other)
+    before = {p: p.read_bytes() for p in tmp_path.iterdir()}
+    with pytest.raises(ValueError if link else FileExistsError):
+        optimize.optimize(a, b, jpeg=True, inplace=True, overwrite=link)
+    assert {p: p.read_bytes() for p in tmp_path.iterdir()} == before
+
+
+def test_optimize_when_two_sources_share_jpeg_then_refuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    a = _noise(tmp_path / "a.png")
+    b = tmp_path / "a.PNG"
+    if not b.exists():
+        _noise(b)
+    # Keep both spellings in the batch even on a case-insensitive volume.
+    monkeypatch.setattr(optimize, "expand_inputs", lambda *args, **kwargs: [a, b])
+    before = a.read_bytes(), b.read_bytes()
+    with pytest.raises(ValueError, match=r"input|same output"):
+        optimize.optimize(a, b, inplace=True, jpeg=True, overwrite=True)
+    assert (a.read_bytes(), b.read_bytes()) == before and not (tmp_path / "a.jpg").exists()
+
+
+@pytest.mark.parametrize("invalid", ["garbage", "truncated", "missing_crc", "size", "format", "colour", "alpha", "tie"])
+def test_optimize_when_bad_lossless_candidate_then_keep_original(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, invalid: str
+) -> None:
+    source = _bloated(tmp_path / "a.png")
+    before = source.read_bytes()
+    inode = source.stat().st_ino
+
+    def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
+        candidate = Path(cmd[cmd.index("-out") + 1])
+        size = (1, 1) if invalid == "size" else (64, 64)
+        color = (10, 120, 30, 0) if invalid == "alpha" else (10, 120, 30, 255)
+        image = Image.new("RGBA", size, "blue" if invalid == "colour" else color)
+        image.save(candidate, format="TIFF" if invalid == "format" else "PNG", compression="tiff_deflate")
+        if invalid == "garbage":
+            candidate.write_bytes(b"not a PNG")
+        elif invalid == "truncated":
+            candidate.write_bytes(candidate.read_bytes()[:-15])
+        elif invalid == "missing_crc":
+            candidate.write_bytes(candidate.read_bytes()[:-1])
+        elif invalid == "tie":
+            candidate.write_bytes(before)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(shutil, "which", lambda name: name if name == "optipng" else None)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setitem(sys.modules, "oxipng", None)
+    [line] = optimize.optimize(source, inplace=True, lossy=False)
+    assert source.read_bytes() == before and source.stat().st_ino == inode
+    assert "unchanged" in line
+
+
+def test_optimize_when_convert_then_limit_width_and_keep_sources(tmp_path: Path) -> None:
+    photo = tmp_path / "photo.jpg"
+    Image.new("RGB", (2048, 1024), "red").save(photo, dpi=(144, 144))
+    logo = _bloated(tmp_path / "logo.png")
+    before = [p.read_bytes() for p in (photo, logo)]
+    lines = optimize.optimize(photo, logo, convert=True, strip=False)
+    assert len(lines) == 2 and "converted" in lines[0] and "photo-opt.png" in lines[0]
+    with Image.open(tmp_path / "photo-opt.png") as image:
+        assert image.size == (1024, 512) and image.format == "PNG"
+        assert image.info["dpi"] == pytest.approx((144, 144), abs=0.1)
+    assert [p.read_bytes() for p in (photo, logo)] == before
+
+
+def test_optimize_when_high_depth_resize_then_preserve_samples_and_mode(tmp_path: Path) -> None:
+    source = tmp_path / "ramp.png"
+    pixels = np.array([[0, 256, 32768, 65535]], dtype=np.uint16)
+    image = Image.fromarray(pixels)
+    image.save(source)
+    expected = image.resize((2, 1), Image.Resampling.LANCZOS)
+    source.chmod(0o600)
+    optimize.optimize(source, max_width=2, inplace=True)
+    with Image.open(source) as result:
+        assert result.mode == "I;16" and np.array_equal(np.asarray(result), np.asarray(expected))
+    assert source.stat().st_mode & 0o777 == 0o600
+
+
+def test_optimize_when_recursive_then_exclude_output(tmp_path: Path) -> None:
+    output = tmp_path / "out"
+    for subdir in ["one", "two"]:
+        (tmp_path / subdir).mkdir()
+        _bloated(tmp_path / subdir / "same.png")
+    for overwrite in (False, True):
+        lines = optimize.optimize(tmp_path, output=output, recursive=True, overwrite=overwrite)
+        assert len(lines) == 2
+    assert {p.relative_to(output).as_posix() for p in output.rglob("*.png")} == {"one/same.png", "two/same.png"}
+
+
+def test_optimize_when_lossless_stage_alters_quantized_pixels_then_keep_quantized(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
+        if cmd[0] == "pngquant":
+            with Image.open(cmd[-1]) as image:
+                image.quantize(32).save(cmd[cmd.index("--output") + 1])
+        else:
+            Image.new("RGB", (64, 64), "blue").save(cmd[cmd.index("-out") + 1])
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(shutil, "which", lambda name: name if name in {"pngquant", "optipng"} else None)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setitem(sys.modules, "oxipng", None)
+    source = _noise(tmp_path / "noise.png")
+    [line] = optimize.optimize(source, inplace=True)
+    with Image.open(source) as image:
+        assert image.mode == "P" and "optipng" not in line
+
+
+def test_optimize_when_16bit_png_loses_transparency_then_keep_original(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "key.png"
+    pixels = Image.new("I;16", (64, 64), 256)
+    pixels.save(source, compress_level=0, transparency=256)
+    before = source.read_bytes()
+
+    def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
+        pixels.save(cmd[cmd.index("-out") + 1])
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(shutil, "which", lambda name: name if name == "optipng" else None)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setitem(sys.modules, "oxipng", None)
+    optimize.optimize(source, inplace=True, lossy=False)
+    assert source.read_bytes() == before
+
+
+@pytest.mark.parametrize("conversion", [True, False])
+def test_optimize_when_file_would_be_output_parent_then_nothing_written(tmp_path: Path, conversion: bool) -> None:
+    root = tmp_path / "source"
+    root.mkdir()
+    folder = root / ("a.png" if conversion else "a.jpg")
+    folder.mkdir()
+    _bloated(folder / "member.png")
+    if conversion:
+        Image.new("RGB", (4, 4), "red").save(root / "a.jpg")
+    else:
+        _noise(root / "a.png")
+    output = tmp_path / "out"
+    with pytest.raises(ValueError, match="output"):
+        optimize.optimize(root, output=output, convert=conversion, jpeg=not conversion, recursive=True)
+    assert not output.exists()

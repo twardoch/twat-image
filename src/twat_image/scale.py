@@ -12,7 +12,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from twat_image.files import Inputs, require, run_batch
+from twat_image.files import require, run_batch
+from twat_image.pixels import copy_metadata
 
 ENGINES = ("pillow", "opencv", "wand", "sips")
 QUALITIES = ("fast", "balanced", "best")
@@ -53,7 +54,20 @@ def target_size(
 def _opencv(image: Image.Image, size: tuple[int, int], quality: str) -> Image.Image:
     cv2 = require("cv2", "scale")
     method = {"fast": cv2.INTER_LINEAR, "balanced": cv2.INTER_CUBIC, "best": cv2.INTER_LANCZOS4}[quality]
-    return Image.fromarray(cv2.resize(np.asarray(image), size, interpolation=method))
+    if image.mode in ("RGBA", "LA"):
+        # Premultiply in float so low alpha does not quantize the foreground.
+        pixels = np.array(image, dtype=np.float32)
+        pixels[..., :-1] *= pixels[..., -1:]
+        resized = cv2.resize(pixels, size, interpolation=method)
+        alpha = resized[..., -1:]
+        resized[..., :-1] /= np.where(alpha > 0, alpha, 1)
+        resized[alpha[..., 0] <= 0] = 0
+        return Image.fromarray(np.clip(np.rint(resized), 0, 255).astype(np.uint8))
+    samples = np.asarray(image, dtype=np.uint16 if image.mode.startswith("I;16") else None)
+    result = cv2.resize(samples, size, interpolation=method)
+    if image.mode == "CMYK":
+        return Image.frombytes("CMYK", size, result.tobytes())
+    return Image.fromarray(result)
 
 
 def _wand(image: Image.Image, size: tuple[int, int], quality: str) -> Image.Image:
@@ -98,11 +112,26 @@ def scale_image(
         msg = f"engine must be one of {ENGINES} and quality one of {QUALITIES}"
         raise ValueError(msg)
     size = target_size(image.size, width=width, height=height, factor=factor, fit=fit)
-    if image.mode not in ("RGB", "RGBA", "L"):
-        image = image.convert("RGBA" if image.has_transparency_data else "RGB")
+    if image.mode.startswith("I;16") and image.has_transparency_data:
+        if size == image.size:
+            return image.copy()
+        msg = "resampling 16-bit grayscale with keyed transparency would lose precision"
+        raise ValueError(msg)
+    if image.mode == "La":
+        image = image.convert("LA")
+    elif image.has_transparency_data and image.mode not in ("RGBA", "LA"):
+        image = image.convert("RGBA")
+    elif image.mode in ("P", "1"):
+        image = image.convert("RGB" if image.mode == "P" else "L")
     if engine == "pillow":
         return image.resize(size, PILLOW_FILTERS[quality])
-    return {"opencv": _opencv, "wand": _wand, "sips": _sips}[engine](image, size, quality)
+    if image.mode not in ("L", "LA", "RGB", "RGBA") and not (
+        engine == "opencv" and (image.mode.startswith("I;16") or image.mode in ("CMYK", "F"))
+    ):
+        msg = f"{engine} cannot preserve {image.mode} samples, use --engine pillow"
+        raise ValueError(msg)
+    result = {"opencv": _opencv, "wand": _wand, "sips": _sips}[engine](image, size, quality)
+    return copy_metadata(image, result)
 
 
 def scale(
@@ -115,11 +144,11 @@ def scale(
     quality: str = "best",
     output: str | Path | None = None,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Resize by ``--width``/``--height``/``--factor``/``--fit`` (longer edge)."""
 
     def transform(image: Image.Image) -> Image.Image:
         return scale_image(image, width=width, height=height, factor=factor, fit=fit, engine=engine, quality=quality)
 
-    paths: Inputs = inputs
-    return run_batch(paths, output, "scaled", transform, overwrite=overwrite)
+    return run_batch(inputs, output, "scaled", transform, overwrite=overwrite, recursive=recursive)

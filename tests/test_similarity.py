@@ -1,6 +1,8 @@
 # this_file: tests/test_similarity.py
+import os
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 from twat_image import similarity
@@ -58,7 +60,9 @@ def test_sort_when_apply_then_renamed(tmp_path: Path) -> None:
 
 def _level(path: Path) -> int:
     with Image.open(path) as image:
-        return image.getpixel((0, 0))[0]
+        pixel = image.getpixel((0, 0))
+        assert isinstance(pixel, tuple)
+        return pixel[0]
 
 
 def test_rename_match_when_names_swapped_then_both_move_safely(tmp_path: Path) -> None:
@@ -104,3 +108,160 @@ def test_find_duplicate_images_groups_identical(tmp_path: Path) -> None:
     b = _split(tmp_path / "b.png", vertical=True, size=16)
     c = _split(tmp_path / "c.png", vertical=False, size=16)
     assert list(similarity.find_duplicate_images([a, b, c]).values()) == [[a, b]]
+
+
+def test_dedup_when_hash_collides_then_report_without_deleting(tmp_path: Path) -> None:
+    Image.new("RGBA", (16, 16), "red").save(tmp_path / "keep.png", compress_level=0)
+    Image.new("RGBA", (16, 16), "blue").save(tmp_path / "blue.png")
+    Image.new("RGBA", (16, 8), "red").save(tmp_path / "wide.png")
+    masked = Image.new("RGBA", (16, 16), "red")
+    masked.putpixel((0, 0), (255, 0, 0, 0))
+    masked.save(tmp_path / "mask.png")
+    report = similarity.dedup(tmp_path, apply=True)
+    assert len(report) == 3 and all("candidate" in line for line in report)
+    assert len(list(tmp_path.iterdir())) == 4
+
+
+def test_dedup_when_clipped_gray_would_match_then_keep_both(tmp_path: Path) -> None:
+    for level in (256, 32768):
+        Image.new("I;16", (8, 8), level).save(tmp_path / f"{level}.png")
+    similarity.dedup(tmp_path, apply=True)
+    assert len(list(tmp_path.iterdir())) == 2
+
+
+def test_image_fingerprint_when_16bit_then_retains_gradient() -> None:
+    ramp = Image.new("I;16", (8, 8), 32768)
+    ramp.paste(Image.new("I;16", (4, 8), 1024))
+    assert similarity.image_fingerprint(ramp) == "0f" * 8
+
+
+def test_dedup_when_larger_candidate_has_extra_detail_then_kept(tmp_path: Path) -> None:
+    Image.new("RGBA", (16, 16), "red").save(tmp_path / "keep.png", compress_level=0)
+    larger = Image.new("RGBA", (32, 32), "red")
+    larger.putpixel((0, 0), (255, 0, 0, 0))
+    larger.save(tmp_path / "larger.png")
+    similarity.dedup(tmp_path, apply=True)
+    assert len(list(tmp_path.iterdir())) == 2
+
+
+def test_dedup_when_animation_then_no_changes(tmp_path: Path) -> None:
+    for name in ("a.png", "b.png"):
+        _solid(tmp_path / name, 5)
+    for color in ("red", "blue"):
+        Image.new("RGB", (4, 4), "black").save(
+            tmp_path / f"{color}.gif", save_all=True, append_images=[Image.new("RGB", (4, 4), color)]
+        )
+    with pytest.raises(ValueError, match=r"animated|multi-frame|multi-page"):
+        similarity.dedup(tmp_path, apply=True)
+    assert len(list(tmp_path.iterdir())) == 4
+
+
+def test_sort_when_recursive_then_mixed_formats_stay_in_their_folders(tmp_path: Path) -> None:
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    _solid(tmp_path / "bright.bmp", 230)
+    _solid(sub / "dark.tiff", 0)
+    assert len(similarity.sort(tmp_path)) == 1
+    report = similarity.sort(tmp_path, recursive=True, apply=True)
+    assert str(Path("sub") / "dark.tiff") in report[0]
+    assert _level(sub / "1--dark-16x16.tiff") == 0
+    assert _level(tmp_path / "2--bright-16x16.bmp") == 230
+
+
+def test_rename_match_when_recursive_then_nested_references_unchanged(tmp_path: Path) -> None:
+    ref = tmp_path / "reference"
+    ref.mkdir()
+    _solid(ref / "r.png", 50)
+    _solid(ref / "s.png", 50)
+    for sub in ("one", "two"):
+        (tmp_path / sub).mkdir()
+        _solid(tmp_path / sub / "a.png", 55)
+    report = similarity.rename_match(tmp_path, ref, recursive=True, apply=True)
+    assert len(report) == 2 and _level(ref / "s.png") == 50
+    for sub in ("one", "two"):
+        assert any(str(Path(sub) / "a.png") in line for line in report)
+        assert _level(tmp_path / sub / "r.png") == 55
+
+
+def test_sort_when_oriented_then_dimensions_and_hash_upright(tmp_path: Path) -> None:
+    source = _split(tmp_path / "split.png", vertical=True, size=8)
+    exif = Image.Exif()
+    exif[274] = 6
+    with Image.open(source) as image:
+        rotated = image.resize((4, 8))
+        rotated.save(source, exif=exif)
+        rotated.transpose(Image.Transpose.ROTATE_270).save(tmp_path / "upright.png")
+    assert similarity.find_duplicate_images([source, tmp_path / "upright.png"])
+    assert all("8x4" in line for line in similarity.sort(tmp_path))
+
+
+@pytest.mark.parametrize("fail_at", [2, 6])
+@pytest.mark.parametrize("failure", [OSError, KeyboardInterrupt])
+@pytest.mark.parametrize("operation", ["link", "unlink"])
+def test_rename_when_cycle_interrupted_then_restores_originals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: type[BaseException], fail_at: int, operation: str
+) -> None:
+    paths = [_solid(tmp_path / f"{n}.png", n) for n in range(3)]
+    before = {path: path.read_bytes() for path in paths}
+    link, unlink = os.link, Path.unlink
+    calls = 0
+
+    def interrupt() -> None:
+        nonlocal calls
+        calls += 1
+        if calls == fail_at:
+            raise failure
+
+    def after_link(src: Path, dst: Path, **options: bool) -> None:
+        link(src, dst, **options)
+        interrupt()
+
+    def before_unlink(path: Path) -> None:
+        interrupt()
+        unlink(path)
+
+    if operation == "link":
+        monkeypatch.setattr(os, "link", after_link)
+    else:
+        monkeypatch.setattr(Path, "unlink", before_unlink)
+    with pytest.raises(failure):
+        similarity._rename(list(zip(paths, [*paths[1:], paths[0]], strict=True)), apply=True)
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
+def test_rename_when_dangling_symlink_then_skip(tmp_path: Path) -> None:
+    source = _solid(tmp_path / "source.png", 50)
+    target = tmp_path / "target.png"
+    target.symlink_to(tmp_path / "missing")
+    assert "skipped" in similarity._rename([(source, target)], apply=True)[0]
+    assert target.is_symlink() and source.exists()
+
+
+def test_rename_when_case_alias_of_bystander_hard_link_then_skip(tmp_path: Path) -> None:
+    source = _solid(tmp_path / "source.png", 50)
+    bystander = tmp_path / "target.png"
+    os.link(source, bystander)
+    target = tmp_path / "TARGET.png"
+    if not target.exists():
+        os.link(source, target)
+    assert "skipped" in similarity._rename([(source, target)], apply=True)[0]
+    assert bystander.samefile(source)
+
+
+def test_rename_when_target_arrives_after_preflight_then_restore_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _solid(tmp_path / "source.png", 50)
+    target = tmp_path / "target.png"
+    link = os.link
+
+    def create_bystander(src: Path, dst: Path, **options: bool) -> None:
+        if dst == target:
+            assert source.name in src.name
+            target.write_bytes(b"bystander")
+        link(src, dst, **options)
+
+    monkeypatch.setattr(os, "link", create_bystander)
+    with pytest.raises(FileExistsError):
+        similarity._rename([(source, target)], apply=True)
+    assert target.read_bytes() == b"bystander" and _level(source) == 50

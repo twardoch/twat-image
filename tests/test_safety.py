@@ -3,9 +3,12 @@
 
 import inspect
 import os
+import shutil
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from PIL import Image
@@ -26,7 +29,9 @@ def _cli(monkeypatch: pytest.MonkeyPatch, *args: object) -> None:
 
 
 @pytest.mark.parametrize("flag", ["--apply=false", "--apply=FALSE", "--apply=False", "--noapply"])
-def test_dedup_when_apply_false_then_nothing_deleted(flag: str, tmp_path: Path, monkeypatch) -> None:
+def test_dedup_when_apply_false_then_nothing_deleted(
+    flag: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _png(tmp_path / "a.png")
     _png(tmp_path / "b.png")
     _cli(monkeypatch, "dedup", tmp_path, flag)
@@ -34,7 +39,7 @@ def test_dedup_when_apply_false_then_nothing_deleted(flag: str, tmp_path: Path, 
 
 
 @pytest.mark.parametrize("flag", ["--apply=true", "--apply=TrUe", "--apply"])
-def test_dedup_when_apply_true_then_deleted(flag: str, tmp_path: Path, monkeypatch) -> None:
+def test_dedup_when_apply_true_then_deleted(flag: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _png(tmp_path / "a.png")
     _png(tmp_path / "b.png")
     _cli(monkeypatch, "dedup", tmp_path, flag)
@@ -42,7 +47,7 @@ def test_dedup_when_apply_true_then_deleted(flag: str, tmp_path: Path, monkeypat
 
 
 @pytest.mark.parametrize("flag", ["--apply=no", "--apply=0", "--apply=off"])
-def test_dedup_when_apply_is_not_boolean_then_error(flag: str, tmp_path: Path, monkeypatch) -> None:
+def test_dedup_when_apply_is_not_boolean_then_error(flag: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _png(tmp_path / "a.png")
     _png(tmp_path / "b.png")
     with pytest.raises(ValueError, match="true or false"):
@@ -50,7 +55,7 @@ def test_dedup_when_apply_is_not_boolean_then_error(flag: str, tmp_path: Path, m
     assert len(list(tmp_path.iterdir())) == 2
 
 
-def test_overwrite_false_then_existing_output_kept(tmp_path: Path, monkeypatch) -> None:
+def test_overwrite_false_then_existing_output_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source, target = _png(tmp_path / "a.png"), _png(tmp_path / "b.png", "blue", (2, 2))
     with pytest.raises(FileExistsError):
         _cli(monkeypatch, "border", source, "--output", target, "--overwrite=false")
@@ -59,7 +64,13 @@ def test_overwrite_false_then_existing_output_kept(tmp_path: Path, monkeypatch) 
     assert Image.open(target).size == (2, 2)
 
 
-def test_dry_run_false_then_writes(tmp_path: Path, monkeypatch) -> None:
+def test_dry_run_false_then_writes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for tool in ("pngquant", "optipng", "pngcrush"):
+        binary = tmp_path / tool
+        binary.touch(mode=0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(shutil, "which", lambda _: None)
+    monkeypatch.setattr(subprocess, "run", Mock(side_effect=AssertionError("unexpected optimizer subprocess")))
     Image.new("RGB", (32, 32), "red").save(tmp_path / "a.png", compress_level=0)
     _cli(monkeypatch, "optimize", tmp_path / "a.png", "--dry_run=false")
     assert (tmp_path / "a-opt.png").exists()

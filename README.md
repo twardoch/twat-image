@@ -36,6 +36,19 @@ Batch verbs take files or folders. Without `--output` the result goes next to ea
 you pass `--overwrite`. `dedup`, `sort` and `rename-match` change nothing until you pass `--apply`. An input is never used as an output, even with `--overwrite`
 (`optimize --inplace` is the one way to rewrite originals).
 
+Folder scans are shallow. Pass `--recursive` to include subfolders. An output folder keeps the relative
+paths and is excluded from discovery. Animated and multi-page inputs stop the batch before any output is written.
+For alpha output choose PNG, WebP or TIFF. `gray2alpha` always writes PNG.
+
+`dedup` keeps the largest file by byte count. A hash match only starts a comparison. The aspect ratio
+and profile must match, and each decoded RGBA channel must agree within one level at the kept size.
+Uncertain matches stay on disk. Review the dry run before using `--apply`.
+
+`optimize --convert` writes separate PNG copies of non-PNG inputs, limiting their width to 1024 pixels
+unless you set `--max-width`. It cannot be combined with `--inplace` or `--jpeg`. With `--jpeg --inplace`,
+a smaller opaque JPEG replaces the original PNG and the PNG is deleted. The command checks all potential
+JPEG names for collisions before writing.
+
 ### Commands
 
 | Command | What it does | Main options |
@@ -44,7 +57,7 @@ you pass `--overwrite`. `dedup`, `sort` and `rename-match` change nothing until 
 | `convert` | change format | `--fmt webp` |
 | `scale` | resize | `--width --height --factor --fit`, `--engine pillow\|opencv\|wand\|sips`, `--quality` |
 | `dpi` | report or set DPI | `--set 300` |
-| `crop` | centred or exact crop; default is the nearest standard ratio | `--ratio 16:9`, `--size 800x600`, `--box L,T,R,B` |
+| `crop` | centred or exact crop, zero keeps that axis | `--ratio 16:9`, `--size 800x600`, `--size 0:100`, `--box L,T,R,B` |
 | `outcrop` | grow the canvas | `--left --top --right --bottom`, `--ratio`, `--fill` |
 | `recanvas` | set canvas size, no resampling | `--width --height --center --fill` |
 | `border` | border inside the edges | `--thickness --color` |
@@ -62,12 +75,12 @@ you pass `--overwrite`. `dedup`, `sort` and `rename-match` change nothing until 
 | `dedup` | delete visual duplicates, keep the largest | `--apply` |
 | `sort FOLDER` | rename in order of visual similarity | `--apply` |
 | `rename-match FOLDER REFERENCE` | rename after the closest reference image | `--apply` |
-| `optimize` | shrink PNGs | `--level --quality --jpeg --max-width --inplace --dry-run` |
+| `optimize` | shrink PNGs or convert to PNG | `--convert --level --quality --jpeg --max-width --inplace --dry-run` |
 | `rmbg` / `mask` / `unibg` | remove background, save mask, even out background (macOS 14+) | `--grow --blur --color --strength` |
 | `psd-build IMAGE[,opacity,x,y] ...` | layered PSD, bottom layer first | `--size first\|min\|max\|WxH`, `--center` |
 | `psd-layers` | list PSD layers | `--contains TEXT` |
 | `proxy-split` | make a small proxy | `--width 25%` |
-| `proxy-delta ORIGINAL EDITED` | what changed on the proxy | `--refine` |
+| `proxy-delta ORIGINAL EDITED` | what changed on the proxy | `--refine`, repeat split `--width` or `--height` to check the edited size |
 | `proxy-merge ORIGINAL DELTA` | apply the change at full size | `--refined`, `--command "tool %i %o"` |
 | `genai generate\|edit` | hand over to `twat-genai` | `--output-dir` |
 

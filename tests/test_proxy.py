@@ -16,7 +16,7 @@ def test_proxy_size_when_numbers_or_percent_then_pixels(width: object, height: o
     assert proxy.proxy_size((80, 40), width, height) == expected
 
 
-@pytest.mark.parametrize("width", [0, "-5%", "abc"])
+@pytest.mark.parametrize("width", [0, "-5%", "abc", "1000.1%", "inf%"])
 def test_proxy_size_when_invalid_then_error(width: object) -> None:
     with pytest.raises(ValueError, match="size"):
         proxy.proxy_size((80, 40), width, 10)
@@ -67,3 +67,31 @@ def test_proxy_merge_when_command_lacks_placeholders_then_error(tmp_path: Path) 
     Image.new("RGB", (8, 8)).save(tmp_path / "a.png")
     with pytest.raises(ValueError, match="%o"):
         proxy.proxy_merge(tmp_path / "a.png", tmp_path / "a.png", command="up %i")
+
+
+def test_proxy_delta_when_processed_size_differs_then_no_output(tmp_path: Path) -> None:
+    original, edited = tmp_path / "a.png", tmp_path / "edited.png"
+    Image.new("RGB", (10, 10)).save(original)
+    Image.new("RGB", (5, 4)).save(edited)
+    with pytest.raises(ValueError, match="size"):
+        proxy.proxy_delta(str(original), str(edited), width="50%", refine=True)
+    assert set(tmp_path.iterdir()) == {original, edited}
+
+
+def test_proxy_merge_when_refined_size_differs_then_no_output(tmp_path: Path) -> None:
+    original, delta, refined = (tmp_path / name for name in ("a.png", "delta.png", "refined.png"))
+    for path, side in ((original, 10), (delta, 5), (refined, 4)):
+        Image.new("RGB", (side, side)).save(path)
+    with pytest.raises(ValueError, match="size"):
+        proxy.proxy_merge(str(original), str(delta), refined=str(refined))
+    assert set(tmp_path.iterdir()) == {original, delta, refined}
+
+
+def test_proxy_merge_when_metadata_present_then_preserve_original_profile_and_resolution(tmp_path: Path) -> None:
+    original, delta = tmp_path / "source.png", tmp_path / "delta.png"
+    Image.new("RGB", (4, 4), "red").save(original, dpi=(150, 150), icc_profile=b"profile")
+    Image.new("RGB", (2, 2), (127, 127, 127)).save(delta)
+    target = proxy.proxy_merge(str(original), str(delta))
+    with Image.open(target) as result:
+        assert result.info["icc_profile"] == b"profile"
+        assert result.info["dpi"] == pytest.approx((150, 150), abs=0.1)

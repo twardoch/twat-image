@@ -3,24 +3,27 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from PIL import Image
 
-from twat_image.files import expand_inputs, plan_outputs, refuse_inputs, save_image
+from twat_image.files import expand_inputs, plan_outputs, refuse_inputs, require_supported, save_image
 
 DEFAULT_DPI = 72
 DPI_FORMATS = frozenset({"JPEG", "PNG", "TIFF", "BMP"})
 
 
-def _open_capable(path: Path) -> Image.Image:
-    image = Image.open(path)
-    if image.format not in DPI_FORMATS:
-        image.close()
-        msg = f"{path.name}: this format has no DPI metadata; use {', '.join(sorted(DPI_FORMATS))}"
-        raise ValueError(msg)
-    image.load()
-    return image
+@contextmanager
+def _open_capable(path: Path) -> Iterator[Image.Image]:
+    with Image.open(path) as image:
+        require_supported(image)
+        if image.format not in DPI_FORMATS:
+            msg = f"{path.name}: this format has no DPI metadata; use {', '.join(sorted(DPI_FORMATS))}"
+            raise ValueError(msg)
+        image.load()
+        yield image
 
 
 def get_dpi(path: str | Path) -> tuple[float, float] | None:
@@ -38,10 +41,11 @@ def set_dpi(source: str | Path, target: str | Path, value: float, *, overwrite: 
     refuse_inputs([target], [source])
     with _open_capable(Path(source)) as image:
         options: dict[str, object] = {"format": image.format, "dpi": (float(value), float(value))}
-        if "icc_profile" in image.info:
-            options["icc_profile"] = image.info["icc_profile"]
-        if "exif" in image.info and image.format in ("JPEG", "PNG"):
-            options["exif"] = image.info["exif"]  # carries the orientation tag
+        if image.format in ("JPEG", "PNG"):
+            exif = image.getexif()
+            exif[282] = exif[283] = float(value)
+            exif[296] = 2  # inches
+            options["exif"] = exif.tobytes()
         if image.format == "JPEG":
             options["quality"] = "keep"
         elif image.format == "TIFF" and "compression" in image.info:
@@ -54,9 +58,10 @@ def dpi(
     set: float | None = None,  # noqa: A002 - the CLI flag is --set
     output: str | Path | None = None,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Report DPI, or with ``--set N`` write copies carrying that DPI."""
-    sources = expand_inputs(inputs)
+    sources = expand_inputs(inputs, recursive=recursive, output=output)
     if set is None:
         report = []
         for src in sources:
@@ -64,5 +69,5 @@ def dpi(
             x, y = found or (DEFAULT_DPI, DEFAULT_DPI)
             report.append(f"{src}: {x:g} x {y:g}{'' if found else ' (unset)'}")
         return report
-    targets = plan_outputs(sources, output, "dpi", overwrite=overwrite)
+    targets = plan_outputs(sources, output, "dpi", overwrite=overwrite, roots=inputs if recursive else ())
     return [str(set_dpi(src, dst, set, overwrite=overwrite)) for src, dst in zip(sources, targets, strict=True)]

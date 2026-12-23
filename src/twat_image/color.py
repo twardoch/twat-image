@@ -13,12 +13,24 @@ import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 from twat_image.files import load_image, require, run_batch
+from twat_image.pixels import to_8bit
 
 METHODS = ("fast", "interp", "dither", "smooth", "lum_fast", "lum_interp")
 # level -> (black cut %, white cut %) used with auto-gamma for levels 2 and 3
 LEVEL_CUTOFFS = {1: (0, 0), 2: (2, 1), 3: (5, 3)}
 CHUNK = 16384
 RGB = tuple[int, int, int]
+
+
+def _channels(image: Image.Image, *, keep_gray: bool = False) -> tuple[Image.Image, Image.Image | None]:
+    """Resolve palette and keyed transparency before converting the colour channels."""
+    image = to_8bit(image)
+    if image.has_transparency_data:
+        rgba = image if image.mode == "RGBA" else image.convert("RGBA")
+        return rgba.convert("RGB"), rgba.getchannel("A")
+    if image.mode == "RGB" or (keep_gray and image.mode == "L"):
+        return image, None
+    return image.convert("RGB"), None
 
 
 def normalize_image(
@@ -28,8 +40,7 @@ def normalize_image(
     if level is not None and level not in LEVEL_CUTOFFS:
         msg = "level must be 1, 2 or 3"
         raise ValueError(msg)
-    alpha = image.getchannel("A") if "A" in image.getbands() else None
-    result = image if image.mode in ("L", "RGB") else image.convert("RGB")
+    result, alpha = _channels(image, keep_gray=True)
     if level is not None:
         result = ImageOps.autocontrast(result, cutoff=LEVEL_CUTOFFS[level], preserve_tone=level > 1)
     elif autocontrast:
@@ -118,8 +129,7 @@ def repalette(image: Image.Image, palette: Sequence[RGB], *, method: str = "fast
     if method not in METHODS:
         msg = f"method must be one of {METHODS}"
         raise ValueError(msg)
-    alpha = image.convert("RGBA").getchannel("A") if image.has_transparency_data else None
-    rgb = image.convert("RGB")
+    rgb, alpha = _channels(image)
     if method == "dither":
         holder = Image.new("P", (1, 1))
         holder.putpalette([c for entry in palette[:256] for c in entry])
@@ -143,15 +153,16 @@ def repalette(image: Image.Image, palette: Sequence[RGB], *, method: str = "fast
 def match_colors(image: Image.Image, reference: Image.Image) -> Image.Image:
     """Reinhard colour transfer: give ``image`` the CIELAB mean and spread of ``reference``."""
     skcolor = require("skimage.color", "color")
-    source = skcolor.rgb2lab(np.asarray(image.convert("RGB")) / 255.0)
-    wanted = skcolor.rgb2lab(np.asarray(reference.convert("RGB")) / 255.0)
+    channels, alpha = _channels(image)
+    source = skcolor.rgb2lab(np.asarray(channels) / 255.0)
+    wanted = skcolor.rgb2lab(np.asarray(_channels(reference)[0]) / 255.0)
     scale = wanted.std(axis=(0, 1)) / (source.std(axis=(0, 1)) + 1e-6)
     lab = (source - source.mean(axis=(0, 1))) * scale + wanted.mean(axis=(0, 1))
     # a flat source has no spread to scale, so only the mean moves
     rgb = np.clip(skcolor.lab2rgb(lab), 0, 1)
     result = Image.fromarray(np.round(rgb * 255).astype(np.uint8))
-    if image.has_transparency_data:
-        result.putalpha(image.convert("RGBA").getchannel("A"))
+    if alpha:
+        result.putalpha(alpha)
     return result
 
 
@@ -161,13 +172,14 @@ def normalize(
     equalize: bool = False,
     output: str | Path | None = None,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Auto-contrast; ``--level 1|2|3`` for basic, medium or intense; ``--equalize`` for histogram equalization."""
 
     def transform(image: Image.Image) -> Image.Image:
         return normalize_image(image, equalize=equalize, level=level)
 
-    return run_batch(inputs, output, "normalized", transform, overwrite=overwrite)
+    return run_batch(inputs, output, "normalized", transform, overwrite=overwrite, recursive=recursive)
 
 
 def repalette_files(
@@ -177,6 +189,7 @@ def repalette_files(
     shades: int = 253,
     output: str | Path | None = None,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Recolour images with ``--colors rrggbb-rrggbb-rrggbb``; see ``--method``."""
     palette = parse_palette(colors)
@@ -184,14 +197,20 @@ def repalette_files(
     def transform(image: Image.Image) -> Image.Image:
         return repalette(image, palette, method=method, shades=shades)
 
-    return run_batch(inputs, output, f"repalette-{method}", transform, ext="png", overwrite=overwrite)
+    return run_batch(
+        inputs, output, f"repalette-{method}", transform, ext="png", overwrite=overwrite, recursive=recursive
+    )
 
 
-def colormatch(*inputs: str, reference: str, output: str | Path | None = None, overwrite: bool = False) -> list[str]:
+def colormatch(
+    *inputs: str, reference: str, output: str | Path | None = None, overwrite: bool = False, recursive: bool = False
+) -> list[str]:
     """Match the colours of each input to ``--reference`` (Reinhard transfer)."""
     wanted = load_image(str(reference))
 
     def transform(image: Image.Image) -> Image.Image:
         return match_colors(image, wanted)
 
-    return run_batch(inputs, output, "colormatch", transform, overwrite=overwrite, protect=[str(reference)])
+    return run_batch(
+        inputs, output, "colormatch", transform, overwrite=overwrite, protect=[str(reference)], recursive=recursive
+    )

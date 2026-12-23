@@ -11,7 +11,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from twat_image.files import check_outputs, expand_inputs, load_image, plan_outputs, save_image
+from twat_image.files import check_outputs, load_image, plan_outputs, run_batch, save_image
+from twat_image.pixels import copy_metadata, to_8bit
 
 # a delta image stores "no change" as 127
 NEUTRAL = 127
@@ -26,11 +27,15 @@ def proxy_size(size: tuple[int, int], width: Length, height: Length) -> tuple[in
             return None
         text = str(value).strip()
         try:
-            number = int(full * float(text[:-1]) / 100) if text.endswith("%") else int(text)
+            if text.endswith("%"):
+                percentage = float(text[:-1])
+                number = int(full * percentage / 100) if 0 < percentage <= 1000 else 0
+            else:
+                number = int(text)
         except ValueError:
             number = 0
         if number <= 0:
-            msg = f"invalid size {value!r}: use positive pixels or a percentage"
+            msg = f"invalid size {value!r}: use positive pixels or a percentage up to 1000%"
             raise ValueError(msg)
         return number
 
@@ -54,12 +59,14 @@ def make_proxy(image: Image.Image, size: tuple[int, int]) -> Image.Image:
     """Fit the image into ``size``, padding with black where the aspect ratio differs."""
     left, top, right, bottom = _content_box(image.size, size)
     canvas = Image.new("RGB", size)
-    canvas.paste(image.convert("RGB").resize((right - left, bottom - top), Image.Resampling.LANCZOS), (left, top))
+    canvas.paste(
+        to_8bit(image).convert("RGB").resize((right - left, bottom - top), Image.Resampling.LANCZOS), (left, top)
+    )
     return canvas
 
 
 def _signed(image: Image.Image) -> np.ndarray:
-    return np.asarray(image.convert("RGB"), dtype=np.int16)
+    return np.asarray(to_8bit(image).convert("RGB"), dtype=np.int16)
 
 
 def delta_image(original: Image.Image, processed: Image.Image) -> Image.Image:
@@ -84,17 +91,19 @@ def _upscale(image: Image.Image, size: tuple[int, int], command: str | None) -> 
         image.save(source)
         argv = [part.replace("%i", str(source)).replace("%o", str(target)) for part in shlex.split(command)]
         subprocess.run(argv, check=True)
-        with Image.open(target) as result:
-            return result.convert("RGB").resize(size, Image.Resampling.LANCZOS)
+        return to_8bit(load_image(target)).convert("RGB").resize(size, Image.Resampling.LANCZOS)
 
 
 def apply_delta(original: Image.Image, *deltas: Image.Image, command: str | None = None) -> Image.Image:
     """Upscale proxy-sized deltas and add them to the original."""
+    if any(delta.size != deltas[0].size for delta in deltas[1:]):
+        msg = "delta and refined images must be the same size"
+        raise ValueError(msg)
     result = _signed(original)
     for delta in deltas:
-        content = delta.convert("RGB").crop(_content_box(original.size, delta.size))
+        content = to_8bit(delta).convert("RGB").crop(_content_box(original.size, delta.size))
         result = result + _signed(_upscale(content, original.size, command)) - NEUTRAL
-    return Image.fromarray(np.clip(result, 0, 255).astype(np.uint8))
+    return copy_metadata(original, Image.fromarray(np.clip(result, 0, 255).astype(np.uint8)))
 
 
 def proxy_split(
@@ -103,27 +112,29 @@ def proxy_split(
     height: Length = None,
     output: str | Path | None = None,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Write ``<stem>_proxy.png`` at ``--width``/``--height`` (pixels or percent)."""
-    sources = expand_inputs(inputs)
-    targets = plan_outputs(sources, output, "proxy", ext="png", overwrite=overwrite, joiner="_")
-    written = []
-    for source, target in zip(sources, targets, strict=True):
-        image = load_image(source)
-        small = make_proxy(image, proxy_size(image.size, width, height))
-        written.append(str(save_image(small, target, overwrite=overwrite)))
-    return written
+
+    def transform(image: Image.Image) -> Image.Image:
+        return make_proxy(image, proxy_size(image.size, width, height))
+
+    return run_batch(
+        inputs, output, "proxy", transform, ext="png", overwrite=overwrite, recursive=recursive, joiner="_"
+    )
 
 
 def proxy_delta(
     original: str,
     processed: str,
     *,
+    width: Length = None,
+    height: Length = None,
     refine: bool = False,
     output: str | Path | None = None,
     overwrite: bool = False,
 ) -> list[str]:
-    """From the original and the edited proxy, write ``<stem>_delta.png`` (and a ``--refine`` residual)."""
+    """Write the change and optional residual. Give the split width or height to verify proxy size."""
     [target] = plan_outputs(
         [Path(str(original))], output, "delta", ext="png", overwrite=overwrite, joiner="_", protect=[processed]
     )
@@ -131,6 +142,11 @@ def proxy_delta(
     if refine:
         check_outputs([residual], [original, processed], overwrite=overwrite)
     full, edited = load_image(str(original)), load_image(str(processed))
+    if width is not None or height is not None:
+        expected = proxy_size(full.size, width, height)
+        if edited.size != expected:
+            msg = f"processed image size {edited.size} does not match proxy size {expected}"
+            raise ValueError(msg)
     written = [str(save_image(delta_image(full, edited), target, overwrite=overwrite))]
     if refine:
         written.append(str(save_image(refine_image(full, edited), residual, overwrite=overwrite)))

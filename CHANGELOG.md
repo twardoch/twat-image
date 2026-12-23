@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `unibg`, `psd-build`, `psd-layers`, `proxy-split`, `proxy-delta`, `proxy-merge`.
 - Extras `color`, `scale`, `optimize`, `psd`, `macos`, `genai`, `all`.
 - `scale --fit/--engine/--quality`, `normalize --level`, `outcrop --ratio`, crop by ratio or size.
+- Folder verbs accept `--recursive`. Scans are shallow by default, preserve relative output folders and
+  exclude the destination tree. Recursive `rename-match` also excludes a nested reference folder.
+- `optimize --convert` includes non-PNG inputs as separate PNG copies. The default width limit for
+  converted files is 1024 pixels. Set `--max-width` to change it. Originals stay in place.
 
 ### Changed
 - Python 3.12 or later.
@@ -24,6 +28,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `INPUT OUTPUT`; `crop` takes `--box L,T,R,B` instead of four positionals.
 - No command overwrites a file without `--overwrite`; `dedup`, `sort` and `rename-match` need `--apply`.
 - `outcrop` output is always RGBA PNG by default.
+- For the old 16:9 canvas use `outcrop --ratio 16:9`. Without margins or a ratio the canvas keeps its size.
+  A zero crop axis keeps that dimension. Use `--size 0:100` on the CLI because Fire reads `0x100` as hex.
+  Centred recanvas crops take the extra pixel off the right or bottom. Canvas dimensions must be positive.
+- `scale` rounds derived dimensions to the nearest pixel with ties to even. A 5×3 image at width 3 becomes 3×2.
+- `sort` uses `N--name-WxH` names. Numeric-only naming was dropped. Folder scans for `sort`, `rename-match`
+  and `dedup` include PNG, JPEG, WebP, TIFF, BMP and GIF. Check the dry run before `--apply`.
+- Use `unibg --color white --strength 100 --blur 30 --grow -20 --keep-foreground` for the old white
+  preset. Substitute `black` for the black preset.
+- `psd-build` accepts `--size '2000;1500'`. Use `--size max --center` to centre differently sized layers
+  on their combined extent. By default the first layer sets the canvas and offsets start at the top left.
+- Proxy percentages cannot exceed 1000%. Repeat the split width or height on `proxy-delta` to validate
+  the edited proxy, otherwise its size is inferred. The refined residual must match the delta dimensions.
+  Both use the same upscaler, either Lanczos or the supplied `--command`.
+- `flatten` keeps the source extension by default. `scanify` accepts an output folder in mix mode and
+  writes JPEG variants. A single scan uses the requested filename extension and defaults to JPEG.
 
 ### Removed
 - The `image_alpha_utils` import alias and the `imagealpha` script.
@@ -35,6 +54,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Boolean options take `true` or `false` only, so `--apply=false` and `--overwrite=false` mean false.
 - An output that is one of the inputs (path, symlink or hard link) is refused, even with `--overwrite`.
 - `dedup` never deletes a second name of the file it keeps.
+- A hash match now prompts an aspect, profile and pixel comparison including alpha. Uncertain candidates
+  stay on disk. Renames roll back on exceptions and interrupts. Temporary names include the original name.
+- Writers preserve replacement permissions, respect the creation mask and refuse occupied names
+  atomically without overwrite. Optimisation checks all potential destinations before writing, verifies
+  decoded candidates and keeps originals on ties. Lossless output must match decoded pixels.
+- Batch preflight rejects animation, multiple pages and 16-bit colour samples that Pillow would truncate.
+  Supported scaling preserves 16-bit grayscale and CMYK. Eight-bit operations normalise grayscale,
+  resolve palette transparency and require a usable profile for CMYK conversion.
+- OpenCV scales premultiplied colours. Cutouts combine the mask with the existing alpha channel.
+  Pixel operations read images upright and carry compatible ICC and DPI metadata. Setting DPI updates
+  EXIF resolution and units. Alpha and format conflicts fail before saving.
+- Dominant-colour plates require enough distinct colours and populated clusters.
+- Both optional AI adapters name `twat-image[genai]` when unavailable. The CLI safety test blocks external
+  optimizers. CI checks source types and the suite exercises centred recanvas through Fire.
+- Offline verification passed 386 tests, including image round trips, interrupted renames and batch
+  collisions. Ruff checks, formatting and source mypy passed. See `WORK.md` for the Hatch fallback.
 
 ## [Unreleased]
 

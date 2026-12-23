@@ -13,7 +13,7 @@ def _load_genai() -> Any:
     try:
         return import_module("twat_genai")
     except ImportError as exc:
-        msg = "twat_genai is required for AI image operations. Install twat-genai and configure its providers."
+        msg = "twat_genai is required for AI image operations. Install twat-image[genai] and configure its providers."
         raise RuntimeError(msg) from exc
 
 

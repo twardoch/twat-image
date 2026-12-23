@@ -1,6 +1,7 @@
 # this_file: tests/test_regressions.py
 """Overlapping inputs, dotted file names, same-stem batches and EXIF orientation."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -47,7 +48,9 @@ def test_quart_colsep_scanify_when_stem_has_dots_then_full_stem_kept(tmp_path: P
 
 # separations keep the source extension, so x.jpg and x.png only collide once alpha forces PNG
 @pytest.mark.parametrize(("verb", "options"), [(geometry.quart, {}), (printing.colsep, {"alpha": True})])
-def test_multi_output_verbs_when_same_stem_then_nothing_written(verb, options: dict, tmp_path: Path) -> None:
+def test_multi_output_verbs_when_same_stem_then_nothing_written(
+    verb: Callable[..., list[str]], options: dict[str, bool], tmp_path: Path
+) -> None:
     _png(tmp_path / "in" / "x.png")
     Image.new("RGB", (8, 8)).save(tmp_path / "in" / "x.jpg")
     with pytest.raises(ValueError, match="same output name"):

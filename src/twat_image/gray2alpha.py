@@ -1,3 +1,4 @@
+# this_file: src/twat_image/gray2alpha.py
 """
 Convert images to RGBA with a grayscale-derived alpha channel.
 
@@ -42,6 +43,7 @@ import numpy as np
 from PIL import Image, ImageColor, ImageOps
 
 from twat_image import files
+from twat_image.pixels import copy_metadata, to_8bit
 
 # Constants
 MAX_COLOR_VALUE = 255
@@ -230,8 +232,8 @@ def open_image(source: str | Path) -> Image.Image:
       A PIL Image.
     """
     if isinstance(source, str) and source.strip() == "-":
-        return Image.open(sys.stdin.buffer)
-    return Image.open(Path(source))
+        return files.load_image(sys.stdin.buffer)
+    return files.load_image(Path(source))
 
 
 def save_image(img: Image.Image, destination: str | Path, *, overwrite: bool = False) -> None:
@@ -281,7 +283,7 @@ def igray2alpha(
       A new PIL RGBA image with the specified color and an alpha mask derived
       from the normalized grayscale version of the input image.
     """
-    gray = img.convert("L")
+    gray = to_8bit(img).convert("L")
     normalized = normalize_grayscale(gray, white_point, black_point)
     return create_alpha_image(normalized, color, negative=negative)
 
@@ -295,6 +297,7 @@ def gray2alpha(
     *,
     negative: bool = False,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> None:
     """CLI function to read an image, process it using igray2alpha, and save.
 
@@ -317,13 +320,15 @@ def gray2alpha(
         If False (default), the mask is inverted (darker areas of the original
         grayscale image become more opaque). See `create_alpha_image`.
       overwrite: Replace an existing output file.
+      recursive: Include nested input folders.
     """
     if isinstance(color, int):  # Fire reads "000000" as a number
         color = files.coerce_color(color)[:3]
     if str(input_path) != "-" and Path(str(input_path)).is_dir():
-        sources = files.expand_inputs([input_path])
+        output = None if str(output_path) == "-" else output_path
+        sources = files.expand_inputs([input_path], recursive=recursive, output=output)
         targets = files.plan_outputs(
-            sources, None if str(output_path) == "-" else output_path, "alpha", ext="png", overwrite=overwrite
+            sources, output, "alpha", ext="png", overwrite=overwrite, roots=[input_path] if recursive else ()
         )
         for source, target in zip(sources, targets, strict=True):
             gray2alpha(source, target, color, white_point, black_point, negative=negative, overwrite=overwrite)
@@ -331,6 +336,9 @@ def gray2alpha(
     if str(output_path) != "-":
         if str(input_path) != "-":
             files.refuse_inputs([output_path], [input_path])
+        if Path(output_path).suffix.lower() not in ("", ".png"):
+            msg = "gray2alpha requires a PNG output"
+            raise ValueError(msg)
         files.check_free(Path(output_path), overwrite=overwrite)
     # Exceptions will be caught and reported by `fire` at the CLI level.
     with open_image(input_path) as img:
@@ -341,4 +349,5 @@ def gray2alpha(
             black_point=black_point,
             negative=negative,
         )
+        copy_metadata(img, result)
     save_image(result, output_path, overwrite=overwrite)

@@ -77,3 +77,38 @@ def test_printing_verbs_write_files(tmp_path: Path) -> None:
     plates = printing.colsep(tmp_path / "a.jpg", mode="cmyk", alpha=True, output=tmp_path / "out")
     assert [Path(p).name for p in plates] == ["a_cyan.png", "a_magenta.png", "a_yellow.png", "a_key.png"]
     assert Image.open(plates[3]).mode == "RGBA"
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize(("num", "distinct"), [(0, 1), (-1, 1), (2, 1), (5, 1), (5, 2), (20, 2)])
+def test_separations_when_impossible_dominant_count_then_clear_error(num: int, distinct: int) -> None:
+    image = Image.new("RGB", (4, 4), "red")
+    if distinct == 2:
+        image.putpixel((0, 0), (0, 0, 255))
+    with pytest.raises(ValueError, match="num"):
+        printing.separations(image, "dom", num=num)
+
+
+@pytest.mark.filterwarnings("error")
+def test_colsep_when_single_pixel_then_no_duplicate_plates(tmp_path: Path) -> None:
+    source = tmp_path / "input.png"
+    Image.new("RGB", (1, 1), "red").save(source)
+    with pytest.raises(ValueError, match="num"):
+        printing.colsep(str(source), mode="dom")
+    assert list(tmp_path.iterdir()) == [source]
+    [target] = printing.colsep(str(source), mode="dom", num=1)
+    with Image.open(target) as result:
+        assert result.getpixel((0, 0)) == (255, 0, 0)
+
+
+def test_colsep_when_recursive_then_relative_plates(tmp_path: Path) -> None:
+    for folder in ("one", "two"):
+        (tmp_path / folder).mkdir()
+        Image.new("RGB", (1, 1), "red").save(tmp_path / folder / "a.png", dpi=(300, 300))
+    output = tmp_path / "out"
+    paths = printing.colsep(str(tmp_path), mode="rgb", output=output, recursive=True)
+    assert len(paths) == 6
+    for folder in ("one", "two"):
+        with Image.open(output / folder / "a_red.png") as plate:
+            assert plate.getpixel((0, 0)) == (255, 0, 0)
+            assert plate.info["dpi"] == pytest.approx((300, 300), abs=0.1)

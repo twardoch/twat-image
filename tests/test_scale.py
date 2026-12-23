@@ -65,4 +65,61 @@ def test_scale_verb_when_folder_then_scaled_copies(tmp_path: Path) -> None:
     Image.new("RGB", (20, 10)).save(tmp_path / "a.png")
     [written] = scale.scale(tmp_path, factor=0.5)
     assert Path(written).name == "a-scaled.png"
-    assert Image.open(written).size == (10, 5)
+    with Image.open(written) as result:
+        assert result.size == (10, 5)
+
+
+def test_target_size_when_odd_then_rounds_nearest() -> None:
+    assert scale.target_size((5, 3), width=3) == (3, 2)
+
+
+@pytest.mark.parametrize("engine", ["pillow", "opencv"])
+@pytest.mark.parametrize("ext", ["png", "tiff"])
+def test_scale_when_16bit_then_retains_intermediate_samples(tmp_path: Path, ext: str, engine: str) -> None:
+    source = tmp_path / f"ramp.{ext}"
+    ramp = Image.new("I;16", (4, 1))
+    ramp.putdata([0, 256, 32768, 65535])
+    ramp.save(source)
+    [written] = scale.scale(str(source), width=4, height=2, engine=engine)
+    with Image.open(written) as result:
+        assert result.mode == "I;16"
+        assert [result.getpixel((x, 1)) for x in range(4)] == [0, 256, 32768, 65535]
+
+
+@pytest.mark.parametrize("engine", ["pillow", "opencv"])
+def test_scale_when_cmyk_then_retains_inks_and_icc(tmp_path: Path, engine: str) -> None:
+    source = tmp_path / "cmyk.tiff"
+    Image.new("CMYK", (6, 4), (5, 27, 128, 200)).save(source, icc_profile=b"ink profile", dpi=(300, 300))
+    [written] = scale.scale(str(source), width=3, engine=engine)
+    with Image.open(written) as result:
+        assert result.mode == "CMYK" and result.getpixel((1, 1)) == (5, 27, 128, 200)
+        assert result.info["icc_profile"] == b"ink profile"
+        assert result.info["dpi"] == (300, 300)
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "LA", "La"])
+def test_opencv_when_transparency_then_matches_pillow(mode: str) -> None:
+    image = Image.new("RGBA", (2, 1), "red")
+    image.putpixel((1, 0), (0, 0, 255, 0))
+    if mode != "RGBA":
+        image = image.convert("LA")
+        if mode == "La":
+            image = image.convert("La")
+    result = scale.scale_image(image, width=1, quality="fast", engine="opencv")
+    expected = image.convert("LA") if mode == "La" else image
+    assert result.mode == expected.mode
+    reference = expected.resize((1, 1), Image.Resampling.BILINEAR)
+    assert result.getpixel((0, 0)) == pytest.approx(reference.getpixel((0, 0)), abs=1)
+
+
+def test_scale_when_16bit_transparent_then_never_clips_samples(tmp_path: Path) -> None:
+    source = tmp_path / "key.png"
+    ramp = Image.new("I;16", (2, 1))
+    ramp.putdata([256, 32768])
+    ramp.save(source, transparency=256)
+    [written] = scale.scale(str(source), width=2)
+    with Image.open(written) as result:
+        assert result.mode == "I;16" and result.info["transparency"] == 256
+        assert result.getpixel((1, 0)) == 32768
+    with pytest.raises(ValueError, match="transparency"):
+        scale.scale(str(source), width=1, output=tmp_path / "smaller.png")

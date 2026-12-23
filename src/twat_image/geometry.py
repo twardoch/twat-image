@@ -11,24 +11,24 @@ from PIL import Image, ImageDraw
 
 from twat_image.files import (
     ColorValue,
-    Inputs,
     check_outputs,
     coerce_color,
     expand_inputs,
     load_image,
-    plan_outputs,
+    relative_parent,
     run_batch,
     save_image,
 )
+from twat_image.pixels import to_8bit
 
 STANDARD_RATIOS = ((2, 1), (16, 9), (3, 2), (1, 1), (2, 3), (9, 16), (1, 2))
 Box = tuple[int, int, int, int]
 
 
-def parse_pair(value: str) -> tuple[int, int]:
-    """Parse ``W:H`` or ``WxH`` into two positive integers."""
+def parse_pair(value: str, *, allow_zero: bool = False) -> tuple[int, int]:
+    """Parse ``W:H`` or ``WxH`` into two integers. Only crop sizes allow a zero axis."""
     match = re.fullmatch(r"(\d+)[x:](\d+)", str(value).strip())
-    if not match or not all(int(part) for part in match.groups()):
+    if not match or (not allow_zero and not all(int(part) for part in match.groups())):
         msg = f"expected W:H or WxH with positive integers, got {value!r}"
         raise ValueError(msg)
     return int(match[1]), int(match[2])
@@ -38,7 +38,9 @@ def crop_box(dimensions: tuple[int, int], *, size: str | None = None, ratio: str
     """Centered crop box for a pixel size or ratio; with neither, the nearest standard ratio."""
     width, height = dimensions
     if size:
-        new_width, new_height = (min(a, b) for a, b in zip(parse_pair(size), dimensions, strict=True))
+        new_width, new_height = (
+            min(a or b, b) for a, b in zip(parse_pair(size, allow_zero=True), dimensions, strict=True)
+        )
     else:
         rw, rh = parse_pair(ratio) if ratio else min(STANDARD_RATIOS, key=lambda r: abs(width / height - r[0] / r[1]))
         if width * rh > height * rw:
@@ -71,7 +73,7 @@ def outcrop_image(
         msg = "outcrop margins must be non-negative"
         raise ValueError(msg)
     base = Image.new("RGBA", (image.width + left + right, image.height + top + bottom), coerce_color(fill))
-    base.alpha_composite(image.convert("RGBA"), (left, top))
+    base.alpha_composite(to_8bit(image).convert("RGBA"), (left, top))
     return base
 
 
@@ -95,14 +97,15 @@ def recanvas(
     fill: ColorValue = "transparent",
 ) -> Image.Image:
     """Set the canvas size, cropping or padding each axis; anchored top-left unless centered."""
-    width, height = width or image.width, height or image.height
-    if width < 0 or height < 0:
+    width = image.width if width is None else width
+    height = image.height if height is None else height
+    if width <= 0 or height <= 0:
         msg = "width and height must be positive"
         raise ValueError(msg)
-    x = (width - image.width) // 2 if center else 0
-    y = (height - image.height) // 2 if center else 0
+    x = int((width - image.width) / 2) if center else 0
+    y = int((height - image.height) / 2) if center else 0
     canvas = Image.new("RGBA", (width, height), coerce_color(fill))
-    source = image.convert("RGBA")
+    source = to_8bit(image).convert("RGBA")
     canvas.alpha_composite(source, (max(x, 0), max(y, 0)), (max(-x, 0), max(-y, 0)))
     return canvas
 
@@ -112,7 +115,7 @@ def add_border(image: Image.Image, *, thickness: int = 4, color: ColorValue = "4
     if thickness < 1:
         msg = "thickness must be at least 1"
         raise ValueError(msg)
-    result = image.convert("RGBA")
+    result = to_8bit(image).convert("RGBA")
     ImageDraw.Draw(result).rectangle(
         (0, 0, result.width - 1, result.height - 1), outline=coerce_color(color), width=thickness
     )
@@ -139,6 +142,7 @@ def crop(
     ratio: str | None = None,
     output: str | Path | None = None,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Crop by ``--box L,T,R,B``, centered ``--size WxH`` or ``--ratio W:H`` (default: nearest standard ratio)."""
     if box is not None and len(box) != 4:
@@ -148,7 +152,7 @@ def crop(
     def transform(image: Image.Image) -> Image.Image:
         return crop_image(image, *(box or crop_box(image.size, size=size, ratio=ratio)))
 
-    return run_batch(inputs, output, "crop", transform, overwrite=overwrite)
+    return run_batch(inputs, output, "crop", transform, overwrite=overwrite, recursive=recursive)
 
 
 def outcrop(
@@ -161,6 +165,7 @@ def outcrop(
     fill: ColorValue = "transparent",
     output: str | Path | None = None,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Grow the canvas by margins, or with ``--ratio`` pad to an aspect ratio. Writes PNG by default."""
 
@@ -169,7 +174,9 @@ def outcrop(
             return pad_to_ratio(image, ratio, fill=fill)
         return outcrop_image(image, left=left, top=top, right=right, bottom=bottom, fill=fill)
 
-    return run_batch(inputs, output, "outcrop", transform, ext="png", overwrite=overwrite)
+    return run_batch(
+        inputs, output, "outcrop", transform, ext="png", overwrite=overwrite, recursive=recursive, alpha=True
+    )
 
 
 def resize_canvas(
@@ -180,13 +187,16 @@ def resize_canvas(
     fill: ColorValue = "transparent",
     output: str | Path | None = None,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Set the canvas to width x height, cropping or padding (``--fill``), without resampling."""
 
     def transform(image: Image.Image) -> Image.Image:
         return recanvas(image, width=width, height=height, center=center, fill=fill)
 
-    return run_batch(inputs, output, "canvas", transform, ext="png", overwrite=overwrite)
+    return run_batch(
+        inputs, output, "canvas", transform, ext="png", overwrite=overwrite, recursive=recursive, alpha=True
+    )
 
 
 def border(
@@ -195,20 +205,28 @@ def border(
     color: ColorValue = "444444",
     output: str | Path | None = None,
     overwrite: bool = False,
+    recursive: bool = False,
 ) -> list[str]:
     """Draw a solid border inside each image."""
 
     def transform(image: Image.Image) -> Image.Image:
         return add_border(image, thickness=thickness, color=color)
 
-    return run_batch(inputs, output, "border", transform, overwrite=overwrite)
+    return run_batch(inputs, output, "border", transform, overwrite=overwrite, recursive=recursive)
 
 
-def quart(*inputs: str, output: str | Path | None = None, overwrite: bool = False) -> list[str]:
+def quart(
+    *inputs: str, output: str | Path | None = None, overwrite: bool = False, recursive: bool = False
+) -> list[str]:
     """Split each image into four PNG quarters named ``<stem>-1.png`` to ``-4``."""
-    sources = expand_inputs(inputs)
+    sources = expand_inputs(inputs, recursive=recursive, output=output)
+    roots = inputs if recursive else ()
     targets = check_outputs(
-        [Path(str(output) if output else src.parent) / f"{src.stem}-{n}.png" for src in sources for n in range(1, 5)],
+        [
+            (Path(output).expanduser() / relative_parent(src, roots) if output else src.parent) / f"{src.stem}-{n}.png"
+            for src in sources
+            for n in range(1, 5)
+        ],
         sources,
         overwrite=overwrite,
     )
