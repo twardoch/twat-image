@@ -22,6 +22,7 @@ from twat_image.operations import (
 
 from twat_image.optimize import optimize
 from twat_image.printing import colsep, halftone
+from twat_image.proxy import proxy_delta, proxy_merge, proxy_split
 from twat_image.psd import psd_build, psd_layers
 from twat_image.scale import scale
 from twat_image.scanify import scanify
@@ -78,6 +79,9 @@ COMMANDS: dict[str, object] = {
     "info": _info,
     "scale": scale,
     "dpi": dpi,
+    "proxy-split": proxy_split,
+    "proxy-delta": proxy_delta,
+    "proxy-merge": proxy_merge,
     "psd-build": psd_build,
     "psd-layers": psd_layers,
     "rmbg": rmbg,
@@ -245,6 +249,21 @@ def cmd_psd_build() -> None:
 def cmd_psd_layers() -> None:
     """Entry point for twat-image-psd-layers."""
     fire.Fire(psd_layers, name="twat-image-psd-layers")
+
+
+def cmd_proxy_split() -> None:
+    """Entry point for twat-image-proxy-split."""
+    fire.Fire(proxy_split, name="twat-image-proxy-split")
+
+
+def cmd_proxy_delta() -> None:
+    """Entry point for twat-image-proxy-delta."""
+    fire.Fire(proxy_delta, name="twat-image-proxy-delta")
+
+
+def cmd_proxy_merge() -> None:
+    """Entry point for twat-image-proxy-merge."""
+    fire.Fire(proxy_merge, name="twat-image-proxy-merge")
 
 
 def cmd_normalize() -> None:
