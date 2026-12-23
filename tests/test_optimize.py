@@ -378,7 +378,7 @@ def test_inplace_jpeg_when_private_then_permissions_cannot_widen(tmp_path: Path,
     source.chmod(mode)
     previous = os.umask(0o022)
     try:
-        with pytest.raises(PermissionError, match="permissions|read-only"):
+        with pytest.raises(PermissionError, match=r"permissions|read-only"):
             optimize.optimize(source, jpeg=True, inplace=True)
     finally:
         os.umask(previous)
