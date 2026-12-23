@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -137,7 +136,7 @@ def quarters(image: Image.Image) -> list[Image.Image]:
 
 def crop(
     *inputs: str,
-    box: Sequence[int] | None = None,
+    box: tuple[int, ...] | None = None,
     size: str | None = None,
     ratio: str | None = None,
     output: str | Path | None = None,
@@ -228,11 +227,12 @@ def quart(
             for n in range(1, 5)
         ],
         sources,
+        root=output,
         overwrite=overwrite,
     )
     written: list[str] = []
     remaining = iter(targets)
     for src in sources:
         for part in quarters(load_image(src)):
-            written.append(str(save_image(part, next(remaining), overwrite=overwrite)))
+            written.append(str(save_image(part, next(remaining), inputs=sources, overwrite=overwrite)))
     return written

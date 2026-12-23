@@ -3,13 +3,13 @@
 
 from __future__ import annotations
 
-import io
 from collections.abc import Sequence
 from pathlib import Path
 
 from PIL import Image
+from twat.common.files import atomic_output, check_output
 
-from twat_image.files import check_free, expand_inputs, load_image, refuse_inputs, require, write_bytes
+from twat_image.files import expand_inputs, load_image, require
 from twat_image.pixels import to_8bit
 
 LayerSpec = str | Sequence[object]
@@ -62,12 +62,12 @@ def psd_build(
         msg = "give at least one image"
         raise ValueError(msg)
     psd_tools = require("psd_tools", "psd")
-    target = Path(str(output)) if output else Path(f"{Path(specs[0][0]).stem}-layers.psd")
+    target = Path(output) if output else Path(f"{Path(specs[0][0]).stem}-layers.psd")
     if target.suffix.lower() not in PSD_SUFFIXES:
         target = target.with_name(f"{target.name}.psd")
-    refuse_inputs([target], [spec[0] for spec in specs])
-    check_free(target, overwrite=overwrite)
-    images: list[Image.Image] = [to_8bit(load_image(spec[0])).convert("RGBA") for spec in specs]
+    sources = [spec[0] for spec in specs]
+    check_output(target, sources, overwrite=overwrite)
+    images: list[Image.Image] = [to_8bit(load_image(path)).convert("RGBA") for path in sources]
     width, height = canvas_size([image.size for image in images], size)
     document = psd_tools.PSDImage.new("RGBA", (width, height))
     for (path, opacity, x, y), image in zip(specs, images, strict=True):
@@ -75,9 +75,9 @@ def psd_build(
         top = y + ((height - image.height) // 2 if center else 0)
         alpha = int(opacity * 255 / 100)
         document.create_pixel_layer(image, name=Path(path).stem, left=left, top=top, opacity=alpha)
-    buffer = io.BytesIO()
-    document.save(buffer)
-    return str(write_bytes(buffer.getvalue(), target, overwrite=overwrite))
+    with atomic_output(target, inputs=sources, overwrite=overwrite) as temp:
+        document.save(temp)
+    return str(target)
 
 
 def psd_layers(*inputs: str, contains: str = "", recursive: bool = False) -> list[str]:
@@ -85,13 +85,13 @@ def psd_layers(*inputs: str, contains: str = "", recursive: bool = False) -> lis
     psd_tools = require("psd_tools", "psd")
     files: list[Path] = []
     for item in inputs:
-        path = Path(str(item)).expanduser()
+        path = Path(item).expanduser()
         if path.is_dir():
             found = path.rglob("*") if recursive else path.iterdir()
             files += sorted(p for p in found if p.is_file() and p.suffix.lower() in PSD_SUFFIXES)
         else:
             files.append(path)
-    wanted = str(contains).lower()
+    wanted = contains.lower()
     return [
         f"{path}: {layer.name}"
         for path in files

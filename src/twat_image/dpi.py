@@ -8,8 +8,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from PIL import Image
+from twat.common.files import check_output
 
-from twat_image.files import expand_inputs, plan_outputs, refuse_inputs, require_supported, save_image
+from twat_image.files import expand_inputs, plan_outputs, require_supported, save_image
 
 DEFAULT_DPI = 72
 DPI_FORMATS = frozenset({"JPEG", "PNG", "TIFF", "BMP"})
@@ -38,7 +39,7 @@ def set_dpi(source: str | Path, target: str | Path, value: float, *, overwrite: 
     if value <= 0:
         msg = "dpi must be positive"
         raise ValueError(msg)
-    refuse_inputs([target], [source])
+    check_output(target, [source], overwrite=overwrite)
     with _open_capable(Path(source)) as image:
         options: dict[str, object] = {"format": image.format, "dpi": (float(value), float(value))}
         if image.format in ("JPEG", "PNG"):
@@ -50,7 +51,7 @@ def set_dpi(source: str | Path, target: str | Path, value: float, *, overwrite: 
             options["quality"] = "keep"
         elif image.format == "TIFF" and "compression" in image.info:
             options["compression"] = image.info["compression"]
-        return save_image(image, target, overwrite=overwrite, **options)
+        return save_image(image, target, inputs=[source], overwrite=overwrite, **options)
 
 
 def dpi(

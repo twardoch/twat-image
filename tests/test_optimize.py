@@ -1,4 +1,5 @@
 # this_file: tests/test_optimize.py
+import os
 import shutil
 import subprocess
 import sys
@@ -59,10 +60,11 @@ def test_optimize_when_max_width_then_shrunk_only(tmp_path: Path) -> None:
         assert image.size == (50, 20)
 
 
-def test_optimize_when_jpeg_smaller_and_opaque_then_writes_jpg(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("quality", "expected"), [(80, "a.jpg"), (1, "a.png")])
+def test_optimize_when_jpeg_smaller_then_check_colour_error(tmp_path: Path, quality: int, expected: str) -> None:
     _noise(tmp_path / "a.png")
-    optimize.optimize(tmp_path / "a.png", jpeg=True, inplace=True)
-    assert [p.name for p in tmp_path.iterdir()] == ["a.jpg"]
+    optimize.optimize(tmp_path / "a.png", jpeg=True, jpeg_quality=quality, inplace=True)
+    assert [p.name for p in tmp_path.iterdir()] == [expected]
 
 
 def test_optimize_when_jpeg_but_transparent_then_stays_png(tmp_path: Path) -> None:
@@ -146,15 +148,16 @@ def test_optimize_when_two_sources_share_jpeg_then_refuse(tmp_path: Path, monkey
 
 
 @pytest.mark.parametrize("invalid", ["garbage", "truncated", "missing_crc", "size", "format", "colour", "alpha", "tie"])
-def test_optimize_when_bad_lossless_candidate_then_keep_original(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, invalid: str
+@pytest.mark.parametrize("tool", ["optipng", "pngquant"])
+def test_optimize_when_bad_candidate_then_keep_original(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, invalid: str, tool: str
 ) -> None:
     source = _bloated(tmp_path / "a.png")
     before = source.read_bytes()
     inode = source.stat().st_ino
 
     def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
-        candidate = Path(cmd[cmd.index("-out") + 1])
+        candidate = Path(cmd[cmd.index("-out" if tool == "optipng" else "--output") + 1])
         size = (1, 1) if invalid == "size" else (64, 64)
         color = (10, 120, 30, 0) if invalid == "alpha" else (10, 120, 30, 255)
         image = Image.new("RGBA", size, "blue" if invalid == "colour" else color)
@@ -169,10 +172,10 @@ def test_optimize_when_bad_lossless_candidate_then_keep_original(
             candidate.write_bytes(before)
         return subprocess.CompletedProcess(cmd, 0)
 
-    monkeypatch.setattr(shutil, "which", lambda name: name if name == "optipng" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: name if name == tool else None)
     monkeypatch.setattr(subprocess, "run", fake_run)
     monkeypatch.setitem(sys.modules, "oxipng", None)
-    [line] = optimize.optimize(source, inplace=True, lossy=False)
+    [line] = optimize.optimize(source, inplace=True, lossy=tool == "pngquant")
     assert source.read_bytes() == before and source.stat().st_ino == inode
     assert "unchanged" in line
 
@@ -268,3 +271,15 @@ def test_optimize_when_file_would_be_output_parent_then_nothing_written(tmp_path
     with pytest.raises(ValueError, match="output"):
         optimize.optimize(root, output=output, convert=conversion, jpeg=not conversion, recursive=True)
     assert not output.exists()
+
+
+def test_inplace_jpeg_when_private_then_permissions_cannot_widen(tmp_path: Path) -> None:
+    source = _noise(tmp_path / "a.png")
+    source.chmod(0o600)
+    previous = os.umask(0o022)
+    try:
+        with pytest.raises(PermissionError, match="permissions"):
+            optimize.optimize(source, jpeg=True, inplace=True)
+    finally:
+        os.umask(previous)
+    assert list(tmp_path.iterdir()) == [source]

@@ -4,16 +4,14 @@
 from __future__ import annotations
 
 import os
-import stat
-import uuid
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
 from typing import IO
 
-from PIL import Image, ImageColor, ImageOps
+from PIL import Image, ImageColor, ImageOps, TiffImagePlugin
+from twat.common.files import atomic_output, check_output
 
 from twat_image.pixels import copy_metadata, to_8bit
 
@@ -21,13 +19,13 @@ ALPHA_SUFFIXES = (".png", ".webp", ".tif", ".tiff")
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif"})
 JPEG_QUALITY = 95
 
-Inputs = Sequence[str | Path | int]
+Inputs = Sequence[str | Path]
 ColorValue = str | int | Sequence[int]
 
 
 def coerce_color(value: ColorValue) -> tuple[int, int, int, int]:
-    """Turn a colour as Fire delivers it (name, hex, int, tuple) into RGBA."""
-    if isinstance(value, int):  # Fire reads "000000" or "112233" as an int
+    """Turn a colour (name, hex, int, tuple) into RGBA."""
+    if isinstance(value, int):
         value = f"#{value:06d}"
     rgb: Sequence[int]
     if isinstance(value, str):
@@ -48,7 +46,7 @@ def coerce_color(value: ColorValue) -> tuple[int, int, int, int]:
 def relative_parent(source: Path, roots: Inputs) -> Path:
     """Keep the directory below the first supplied folder that contains the file."""
     for item in roots:
-        root = Path(str(item)).expanduser()
+        root = Path(item).expanduser()
         if source.parent.is_relative_to(root):
             relative = source.parent.relative_to(root)
             if ".." not in relative.parts:
@@ -74,10 +72,10 @@ def _folder_images(path: Path, *, recursive: bool, exclude: Path | None) -> Iter
 def expand_inputs(inputs: Inputs, *, recursive: bool = False, output: str | Path | None = None) -> list[Path]:
     """Expand files and folders into a list of image files, each real file once."""
     paths: list[Path] = []
-    destination = Path(str(output)).expanduser() if output is not None else None
+    destination = Path(output).expanduser() if output is not None else None
     exclude = destination if destination and destination.is_dir() else None
     for item in inputs:
-        path = Path(str(item)).expanduser()
+        path = Path(item).expanduser()
         if path.is_dir():
             if recursive and exclude and path.samefile(exclude):
                 msg = "recursive output must differ from the input folder"
@@ -104,80 +102,58 @@ def expand_inputs(inputs: Inputs, *, recursive: bool = False, output: str | Path
     return list(unique.values())
 
 
+class UnsupportedSamplesError(ValueError):
+    """Decoding or encoding would lose sample precision."""
+
+
 def require_supported(image: Image.Image) -> None:
     """Reject extra frames and multichannel samples that Pillow would silently truncate."""
     if getattr(image, "n_frames", 1) > 1:
         msg = f"{getattr(image, 'filename', '')}: animated or multi-page images are unsupported"
         raise ValueError(msg)
-    # Inspect the decoder before load() clears its raw sample format.
-    if image.format in ("PNG", "TIFF") and len(image.getbands()) > 1:
-        for tile in getattr(image, "tile", ()):
-            raw = tile[3] if isinstance(tile[3], str) else tile[3][0]
-            if ";16" in raw:
-                msg = "Pillow cannot preserve 16-bit multichannel samples"
-                raise ValueError(msg)
+    if image.mode in ("I", "F"):
+        msg = "signed or 32-bit samples are unsupported"
+        raise UnsupportedSamplesError(msg)
+    if isinstance(image, TiffImagePlugin.TiffImageFile):
+        # Planar TIFF decoder tiles name individual bands without their bit depth.
+        tags = image.tag_v2
+        depth = max(tags.get(258, (1,)))
+        if tags.get(277, 1) > len(image.getbands()) or set(tags.get(339, (1,))) != {1} or depth > 16:
+            msg = "unsupported TIFF samples"
+            raise UnsupportedSamplesError(msg)
+        high_depth = depth > 8
+    else:
+        high_depth = image.format == "PNG" and any(";16" in tile[3] for tile in getattr(image, "tile", ()))
+    if high_depth and len(image.getbands()) > 1:
+        msg = "Pillow cannot preserve 16-bit multichannel samples"
+        raise UnsupportedSamplesError(msg)
 
 
 def load_image(path: str | Path | IO[bytes]) -> Image.Image:
     """Read an image fully into memory, upright according to its EXIF orientation."""
     with Image.open(path) as image:
         require_supported(image)
+        transpose = image.getexif().get(274) in (5, 6, 7, 8)
         upright = ImageOps.exif_transpose(image)
+        if transpose and "dpi" in upright.info:
+            upright.info["dpi"] = upright.info["dpi"][::-1]
         upright.format = image.format
         return upright
 
 
-def check_free(path: Path, *, overwrite: bool) -> None:
-    """Refuse to replace an existing file unless asked."""
-    if path.is_dir():
-        raise IsADirectoryError(path)
-    if os.path.lexists(path) and not overwrite:
-        msg = f"output exists: {path} (use --overwrite)"
-        raise FileExistsError(msg)
-
-
-def refuse_inputs(outputs: Sequence[str | Path], sources: Sequence[str | Path]) -> None:
-    """Never write onto an input, even with overwrite: aliases, symlinks and hard links count."""
-    originals = [source for source in map(Path, map(str, sources)) if source.exists()]
-    for output in map(Path, map(str, outputs)):
-        if output.exists() and any(os.path.samefile(output, source) for source in originals):
-            msg = f"output {output} is an input file; choose another name"
-            raise ValueError(msg)
-
-
-@contextmanager
-def _publication(target: Path, *, overwrite: bool, mode: int | None = None) -> Iterator[Path]:
-    """Publish a complete file. Linking atomically refuses even a late directory entry."""
-    check_free(target, overwrite=overwrite)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    previous = stat.S_IMODE(target.stat().st_mode) if overwrite and target.is_file() else None
-    temp = target.with_name(f".twat-{uuid.uuid4().hex}{target.suffix}")
-    fd = os.open(
-        temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600 if previous is not None else (0o666 if mode is None else mode)
-    )
-    try:
-        os.close(fd)
-        yield temp
-        if previous is not None:
-            temp.chmod(previous)
-        if overwrite:
-            temp.replace(target)
-        else:
-            os.link(temp, target)
-    finally:
-        temp.unlink(missing_ok=True)
-
-
-def save_image(image: Image.Image, path: str | Path, *, overwrite: bool = False, **options: object) -> Path:
-    """Write through a temporary file, then rename; never clobber without overwrite."""
+def save_image(
+    image: Image.Image, path: str | Path, *, inputs: Inputs = (), overwrite: bool = False, **options: object
+) -> Path:
+    """Encode an image and publish it through the shared output guard."""
+    require_supported(image)
     target = Path(path)
-    fmt = str(options.pop("format", "") or Image.registered_extensions().get(target.suffix.lower(), ""))
+    fmt = str(options.pop("format", None) or Image.registered_extensions().get(target.suffix.lower(), ""))
     if not fmt:
         msg = f"unknown image extension: {target.name}"
         raise ValueError(msg)
     fmt = {"JPG": "JPEG", "TIF": "TIFF"}.get(fmt.upper(), fmt.upper())
     if (image.mode == "CMYK" and fmt not in ("JPEG", "TIFF")) or (
-        image.mode.startswith("I;16") and fmt not in ("PNG", "TIFF")
+        image.mode.startswith("I;16") and fmt != "PNG" and (fmt != "TIFF" or image.has_transparency_data)
     ):
         image = copy_metadata(image, to_8bit(image))
     for key in ("icc_profile", "dpi"):
@@ -188,7 +164,7 @@ def save_image(image: Image.Image, path: str | Path, *, overwrite: bool = False,
         image = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba).convert("RGB")
     if fmt == "JPEG":
         options.setdefault("quality", JPEG_QUALITY)
-    with _publication(target, overwrite=overwrite) as temp:
+    with atomic_output(target, inputs=inputs, overwrite=overwrite) as temp:
         image.save(temp, format=fmt, **options)
     return target
 
@@ -210,23 +186,33 @@ def plan_outputs(
     ``output`` may be a file (single input only) or a folder; without it the result
     goes next to the input as ``<stem>-<tag>.<ext>``.
     """
-    target = None if output is None else Path(str(output)).expanduser()
+    target = None if output is None else Path(output).expanduser()
     ext = f".{ext.lstrip('.')}" if ext else None
     if target and len(sources) == 1 and target.suffix.lower() in IMAGE_SUFFIXES and not target.is_dir():
         if alpha and target.suffix.lower() not in ALPHA_SUFFIXES:
             msg = "alpha output requires PNG, WebP or TIFF"
             raise ValueError(msg)
         outputs = [target]
+        target = None
     elif target:
         outputs = [target / relative_parent(src, roots) / f"{src.stem}{ext or src.suffix}" for src in sources]
     else:
         outputs = [src.with_name(f"{src.stem}{joiner}{tag}{ext or src.suffix}") for src in sources]
-    return check_outputs(outputs, [*sources, *protect], overwrite=overwrite)
+    return check_outputs(outputs, [*sources, *protect], overwrite=overwrite, root=target)
 
 
-def check_outputs(outputs: list[Path], sources: Sequence[str | Path], *, overwrite: bool = False) -> list[Path]:
+def check_outputs(
+    outputs: list[Path], sources: Inputs, *, overwrite: bool = False, root: str | Path | None = None
+) -> list[Path]:
     """Fail before writing anything if two results share a name or a file is in the way."""
-    planned = [p.parent.resolve() / p.name for p in outputs]
+    planned = [p.resolve() for p in outputs]
+    folder = Path(root).expanduser().resolve() if root is not None else None
+    for path, target in zip(outputs, planned, strict=True):
+        parent = path.parent.resolve()
+        boundary = folder or parent
+        if not parent.is_relative_to(boundary) or not target.parent.is_relative_to(boundary):
+            msg = f"destination outside output folder: {path}"
+            raise ValueError(msg)
     names = {str(p).casefold() for p in planned}
     if len(names) != len(outputs):
         msg = "several inputs map to the same output name"
@@ -234,9 +220,8 @@ def check_outputs(outputs: list[Path], sources: Sequence[str | Path], *, overwri
     if any(str(parent).casefold() in names for p in planned for parent in p.parents):
         msg = "a planned output file is also an output folder"
         raise ValueError(msg)
-    refuse_inputs(outputs, sources)
     for path in outputs:
-        check_free(path, overwrite=overwrite)
+        check_output(path, sources, overwrite=overwrite)
         for parent in path.parents:
             if os.path.lexists(parent):
                 if not parent.is_dir():
@@ -260,22 +245,16 @@ def run_batch(
 ) -> list[str]:
     """Apply ``transform`` to every input image and return the written paths."""
     sources = expand_inputs(inputs, recursive=recursive, output=output)
+    roots = inputs if recursive else ()
     outputs = plan_outputs(
-        sources,
-        output,
-        tag,
-        ext=ext,
-        overwrite=overwrite,
-        protect=protect,
-        roots=inputs if recursive else (),
-        alpha=alpha,
-        joiner=joiner,
+        sources, output, tag, ext=ext, overwrite=overwrite, protect=protect, roots=roots, alpha=alpha, joiner=joiner
     )
+    originals = [*sources, *protect]
     written = []
     for src, dst in zip(sources, outputs, strict=True):
         image = load_image(src)
         result = copy_metadata(image, transform(image))
-        written.append(str(save_image(result, dst, overwrite=overwrite)))
+        written.append(str(save_image(result, dst, inputs=originals, overwrite=overwrite)))
     return written
 
 
@@ -288,9 +267,13 @@ def require(module: str, extra: str) -> ModuleType:
         raise ImportError(msg) from exc
 
 
-def write_bytes(data: bytes, path: str | Path, *, overwrite: bool = False, mode: int | None = None) -> Path:
+def write_bytes(
+    data: bytes, path: str | Path, *, inputs: Inputs = (), overwrite: bool = False, mode: int | None = None
+) -> Path:
     """Publish pre-encoded image bytes using the same rules as save_image."""
-    target = Path(path)
-    with _publication(target, overwrite=overwrite, mode=mode) as temp:
+    with atomic_output(path, inputs=inputs, overwrite=overwrite) as temp:
+        if mode is not None and temp.stat().st_mode & 0o077 & ~mode:
+            msg = "JPEG permissions would be wider than the original. Use a stricter umask."
+            raise PermissionError(msg)
         temp.write_bytes(data)
-    return target
+    return Path(path)

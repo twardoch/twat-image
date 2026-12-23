@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from twat_image.__main__ import COMMANDS
+from twat_image.__main__ import COMMANDS, cmd_convert
 
 PROJECT = tomllib.loads(Path(__file__).parents[1].joinpath("pyproject.toml").read_text())["project"]
 OPTIONAL = ("cv2", "wand", "skimage", "scipy", "oxipng", "psd_tools", "Vision", "AppKit", "Quartz", "twat_genai")
@@ -41,15 +41,15 @@ def test_help_when_no_optional_packages_then_works(args: list[str]) -> None:
     assert done.returncode == 0, done.stderr
 
 
-def _cli(folder: Path, *args: str) -> str:
+def _cli(folder: Path, *args: str, status: int = 0) -> str:
     done = subprocess.run(
         [sys.executable, "-m", "twat_image", *args], capture_output=True, text=True, check=False, cwd=folder
     )
-    assert done.returncode == 0, done.stderr
+    assert done.returncode == status, done.stderr
     return done.stdout
 
 
-def test_cli_when_fire_parses_ratios_colors_and_tuples_then_verbs_cope(tmp_path: Path) -> None:
+def test_cli_when_given_ratios_colors_and_tuples_then_verbs_convert(tmp_path: Path) -> None:
     Image.new("RGB", (40, 20), "white").save(tmp_path / "2024.png")
     _cli(tmp_path, "crop", "2024.png", "--ratio", "1:1", "--output", "square.png")
     _cli(tmp_path, "crop", "2024.png", "--box", "0,0,4,6", "--output", "box.png")
@@ -67,17 +67,28 @@ def test_cli_when_fire_parses_ratios_colors_and_tuples_then_verbs_cope(tmp_path:
     assert Image.open(tmp_path / "2024-converted.webp").format == "WEBP"
     assert Image.open(tmp_path / "box-scan.jpg").format == "JPEG"
     assert Image.open(tmp_path / "alpha.png").mode == "RGBA"
-    assert "40" in _cli(tmp_path, "info", "2024.png")
+    (tmp_path / "2024.png").rename(tmp_path / "2024_01")
+    info = _cli(tmp_path, "info", "2024_01")
+    assert "2024_01" in info and "40" in info
+
+
+@pytest.mark.parametrize("flag", ["--help", "--bogus", "-f=png"])
+def test_convert_script_when_help_or_invalid_option_then_no_write(
+    flag: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, target = tmp_path / "a.png", tmp_path / "b.png"
+    Image.new("RGB", (4, 4), "red").save(source)
+    monkeypatch.setattr(sys, "argv", ["twat-image-convert", str(source), "--output", str(target), flag])
+    if flag == "--help":
+        cmd_convert()
+    else:
+        with pytest.raises(SystemExit, match=r"^2$"):
+            cmd_convert()
+    assert not target.exists(), "command ran before argument checks"
 
 
 def test_convert_when_output_exists_then_fails_and_keeps_it(tmp_path: Path) -> None:
     Image.new("RGB", (4, 4), "red").save(tmp_path / "a.png")
     Image.new("RGB", (2, 2), "blue").save(tmp_path / "b.png")
-    done = subprocess.run(
-        [sys.executable, "-m", "twat_image", "convert", "a.png", "--output", "b.png"],
-        capture_output=True,
-        check=False,
-        cwd=tmp_path,
-    )
-    assert done.returncode != 0
+    _cli(tmp_path, "convert", "a.png", "--output", "b.png", status=1)
     assert Image.open(tmp_path / "b.png").size == (2, 2)

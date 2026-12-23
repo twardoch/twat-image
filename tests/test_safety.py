@@ -1,7 +1,6 @@
 # this_file: tests/test_safety.py
-"""CLI booleans through the real Fire parser, and inputs that must survive --overwrite."""
+"""CLI booleans through the shared launcher, and inputs that must survive --overwrite."""
 
-import inspect
 import os
 import shutil
 import subprocess
@@ -13,8 +12,7 @@ from unittest.mock import Mock
 import pytest
 from PIL import Image
 
-from twat_image import alpha, color, dpi, geometry, operations, proxy, psd, similarity
-from twat_image.__main__ import COMMANDS, main
+from twat_image import alpha, color, dpi, geometry, main, operations, proxy, psd, similarity
 from twat_image.gray2alpha import gray2alpha
 
 
@@ -50,16 +48,16 @@ def test_dedup_when_apply_true_then_deleted(flag: str, tmp_path: Path, monkeypat
 def test_dedup_when_apply_is_not_boolean_then_error(flag: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _png(tmp_path / "a.png")
     _png(tmp_path / "b.png")
-    with pytest.raises(ValueError, match="true or false"):
+    with pytest.raises(SystemExit, match=r"^2$"):
         _cli(monkeypatch, "dedup", tmp_path, flag)
     assert len(list(tmp_path.iterdir())) == 2
 
 
 def test_overwrite_false_then_existing_output_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source, target = _png(tmp_path / "a.png"), _png(tmp_path / "b.png", "blue", (2, 2))
-    with pytest.raises(FileExistsError):
+    with pytest.raises(SystemExit, match=r"^1$"):
         _cli(monkeypatch, "border", source, "--output", target, "--overwrite=false")
-    with pytest.raises(FileExistsError):
+    with pytest.raises(SystemExit, match=r"^1$"):
         _cli(monkeypatch, "gray2alpha", source, target, "--overwrite=false")
     assert Image.open(target).size == (2, 2)
 
@@ -74,17 +72,6 @@ def test_dry_run_false_then_writes(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     Image.new("RGB", (32, 32), "red").save(tmp_path / "a.png", compress_level=0)
     _cli(monkeypatch, "optimize", tmp_path / "a.png", "--dry_run=false")
     assert (tmp_path / "a-opt.png").exists()
-
-
-def test_every_boolean_option_of_every_command_is_coerced() -> None:
-    for name, command in COMMANDS.items():
-        if not callable(command):
-            continue
-        booleans = [p for p in inspect.signature(command).parameters.values() if p.annotation == "bool"]
-        if booleans:
-            with pytest.raises(ValueError, match="true or false"):
-                command(**{booleans[0].name: "nope"})
-            assert hasattr(command, "__wrapped__"), name
 
 
 ALIASES: dict[str, Callable[[Path, Path], None]] = {
@@ -108,7 +95,7 @@ def test_output_that_is_an_input_refused_even_with_overwrite(kind: str, tmp_path
         lambda: gray2alpha(source, target, overwrite=True),
     ]
     for call in calls:
-        with pytest.raises(ValueError, match="is an input"):
+        with pytest.raises(ValueError, match="is also an input"):
             call()
     assert source.read_bytes() == before
 
@@ -123,7 +110,7 @@ def test_secondary_inputs_are_protected_too(tmp_path: Path) -> None:
     ]
     before = b.read_bytes()
     for call in calls:
-        with pytest.raises(ValueError, match="is an input"):
+        with pytest.raises(ValueError, match="is also an input"):
             call()
     assert b.read_bytes() == before
 
@@ -131,7 +118,7 @@ def test_secondary_inputs_are_protected_too(tmp_path: Path) -> None:
 def test_psd_build_when_output_is_a_layer_then_refused(tmp_path: Path) -> None:
     _png(tmp_path / "a.png")
     os.link(tmp_path / "a.png", tmp_path / "layer.psd")
-    with pytest.raises(ValueError, match="is an input"):
+    with pytest.raises(ValueError, match="is also an input"):
         psd.psd_build(str(tmp_path / "a.png"), output=tmp_path / "layer.psd", overwrite=True)
 
 

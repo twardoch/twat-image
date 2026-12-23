@@ -14,7 +14,7 @@ plugin of the `twat` ecosystem. AI generation and editing are delegated to `twat
 ## Install
 
 ```bash
-pip install twat-image            # core: Pillow, NumPy, Fire
+pip install twat-image            # core: Pillow, NumPy, twat 3
 pip install "twat-image[all]"     # every extra
 ```
 
@@ -25,11 +25,14 @@ Python 3.12 or later.
 ```bash
 twat-image crop photos/ --ratio 1:1 --output square/
 twat-image scale photo.jpg --fit 2000
-twat-image dedup photos/            # dry run; add --apply to delete
+twat-image dedup 2024_01 --apply=false  # preview deletions
 twat-image gray2alpha logo.jpg logo.png --color black
 ```
 
 ### Common options
+
+Use full option names such as `--output`. Only help has a short form (`-h`). Help, unknown options
+and repeated options stop before execution. Paths such as `2024_01` keep their spelling.
 
 Batch verbs take files or folders. Without `--output` the result goes next to each input with a tag in its name
 (`photo-crop.jpg`). `--output` is a file name for a single input, otherwise a folder. Nothing is overwritten unless
@@ -40,14 +43,17 @@ Folder scans are shallow. Pass `--recursive` to include subfolders. An output fo
 paths and is excluded from discovery. Animated and multi-page inputs stop the batch before any output is written.
 For alpha output choose PNG, WebP or TIFF. `gray2alpha` always writes PNG.
 
-`dedup` keeps the largest file by byte count. A hash match only starts a comparison. The aspect ratio
-and profile must match, and each decoded RGBA channel must agree within one level at the kept size.
+`dedup` keeps the largest file by byte count. A hash match only starts a comparison. The aspect ratio,
+gamma and ICC profile must match, and each decoded RGBA channel must agree within one level at the kept size.
 Uncertain matches stay on disk. Review the dry run before using `--apply`.
+`sort` and `rename-match` check for hard-link support before moving any files.
 
 `optimize --convert` writes separate PNG copies of non-PNG inputs, limiting their width to 1024 pixels
 unless you set `--max-width`. It cannot be combined with `--inplace` or `--jpeg`. With `--jpeg --inplace`,
 a smaller opaque JPEG replaces the original PNG and the PNG is deleted. The command checks all potential
-JPEG names for collisions before writing.
+JPEG names for collisions before writing. Lossy output must stay within one alpha level per pixel
+and a mean absolute RGB error of 32 on the 0–255 scale. In-place conversion refuses to create a JPEG
+with broader permissions than the PNG. Use a stricter umask if needed.
 
 ### Commands
 

@@ -125,12 +125,10 @@ def gray(
 
 def matte(white: str, black: str, *, output: str | Path | None = None, overwrite: bool = False) -> str:
     """Difference matting: build an RGBA PNG from the same subject shot on white and on black."""
-    [target] = plan_outputs(
-        [Path(str(white))], output, "alpha", ext="png", overwrite=overwrite, protect=[black], alpha=True
-    )
-    source = load_image(str(white))
-    result = matte_from_backgrounds(source, load_image(str(black)))
-    return str(save_image(copy_metadata(source, result), target, overwrite=overwrite))
+    [target] = plan_outputs([Path(white)], output, "alpha", ext="png", overwrite=overwrite, protect=[black], alpha=True)
+    source = load_image(white)
+    result = matte_from_backgrounds(source, load_image(black))
+    return str(save_image(copy_metadata(source, result), target, inputs=[white, black], overwrite=overwrite))
 
 
 def flatten(

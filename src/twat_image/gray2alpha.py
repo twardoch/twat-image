@@ -1,35 +1,10 @@
 # this_file: src/twat_image/gray2alpha.py
-"""
-Convert images to RGBA with a grayscale-derived alpha channel.
+"""Turn brightness into a PNG alpha mask for logos, cutouts and overlays.
 
-What this does
---------------
-Every pixel in an image has colour channels (red, green, blue) and optionally
-an *alpha* channel that controls opacity — 0 = fully transparent, 255 = fully
-opaque.
+Dark areas become opaque by default. Use --negative to reverse the mask.
+Pass "-" for standard input or output.
 
-This module takes any image, converts it to grayscale (a single brightness
-value per pixel), normalises the contrast, and uses those brightness values as
-the alpha channel of a new RGBA image filled with a solid colour.  The result
-is a coloured shape whose transparency tracks the dark/light areas of the
-original.
-
-Practical uses: preparing logo artwork for compositing, creating masks for
-photo retouching, generating semi-transparent overlays.
-
-Processing pipeline
--------------------
-1. Convert input image to grayscale (``"L"`` mode in Pillow).
-2. :func:`normalize_grayscale` — auto-contrast then clamp pixels below
-   *black_point* to 0 and above *white_point* to 255.
-3. :func:`create_alpha_image` — fill an RGBA canvas with *color*; use the
-   normalised grayscale (possibly inverted) as the alpha channel.
-
-CLI usage (via ``python -m twat_image`` or the installed ``twat-image`` command)::
-
-    gray2alpha input.png output.png --color red --white_point 0.85
-
-stdin/stdout are supported by passing ``-`` as the path.
+    twat-image gray2alpha input.png output.png --color red --white-point 0.85
 """
 
 from __future__ import annotations
@@ -41,6 +16,7 @@ from typing import IO, TypeGuard, cast
 
 import numpy as np
 from PIL import Image, ImageColor, ImageOps
+from twat.common.files import check_output
 
 from twat_image import files
 from twat_image.pixels import copy_metadata, to_8bit
@@ -223,26 +199,21 @@ def create_alpha_image(mask: Image.Image, color: ColorSpec = "black", *, negativ
 
 
 def open_image(source: str | Path) -> Image.Image:
-    """Open an image from a file path or from standard input.
-
-    Args:
-      source: A file path or "-" to read from stdin.
-
-    Returns:
-      A PIL Image.
-    """
+    """Read an upright image from a path or standard input."""
     if isinstance(source, str) and source.strip() == "-":
         return files.load_image(sys.stdin.buffer)
     return files.load_image(Path(source))
 
 
-def save_image(img: Image.Image, destination: str | Path, *, overwrite: bool = False) -> None:
+def save_image(
+    img: Image.Image, destination: str | Path, *, inputs: files.Inputs = (), overwrite: bool = False
+) -> None:
     """Save a PNG to a file (atomically) or to stdout for "-"."""
     if isinstance(destination, str) and destination.strip() == "-":
         stdout = sys.stdout
         img.save(cast(IO[bytes], getattr(stdout, "buffer", stdout)), format="PNG")
     else:
-        files.save_image(img, destination, overwrite=overwrite, format="PNG")
+        files.save_image(img, destination, inputs=inputs, overwrite=overwrite, format="PNG")
 
 
 def igray2alpha(
@@ -299,33 +270,14 @@ def gray2alpha(
     overwrite: bool = False,
     recursive: bool = False,
 ) -> None:
-    """CLI function to read an image, process it using igray2alpha, and save.
+    """Write a coloured PNG with alpha derived from brightness. Use "-" for stdin or stdout.
 
-    This function is intended to be used as the target for the `fire` CLI.
-    It orchestrates image loading, processing via `igray2alpha`, and saving.
-    Output is always in PNG format.
-
-    Args:
-      input_path: Path to the input image file. If "-", reads from stdin.
-      output_path: Path to save the output PNG image. If "-", writes to stdout.
-      color: Fill color for the output image. See `parse_color` for format.
-        Default: "black".
-      white_point: White point threshold for normalization (0.0-1.0 or >1 for percentage).
-        Default: 0.9. See `normalize_grayscale` for detailed explanation,
-        especially regarding percentage interpretation.
-      black_point: Black point threshold for normalization (0.0-1.0 or >1 for percentage).
-        Default: 0.1. See `normalize_grayscale` for detailed explanation.
-      negative: If True, the alpha mask is not inverted (lighter areas of the
-        original grayscale image become more opaque in the final alpha).
-        If False (default), the mask is inverted (darker areas of the original
-        grayscale image become more opaque). See `create_alpha_image`.
-      overwrite: Replace an existing output file.
-      recursive: Include nested input folders.
+    Set --negative to make bright pixels opaque. See igray2alpha for threshold units.
     """
-    if isinstance(color, int):  # Fire reads "000000" as a number
+    if isinstance(color, int):
         color = files.coerce_color(color)[:3]
-    if str(input_path) != "-" and Path(str(input_path)).is_dir():
-        output = None if str(output_path) == "-" else output_path
+    if input_path != "-" and Path(input_path).is_dir():
+        output = None if output_path == "-" else output_path
         sources = files.expand_inputs([input_path], recursive=recursive, output=output)
         targets = files.plan_outputs(
             sources, output, "alpha", ext="png", overwrite=overwrite, roots=[input_path] if recursive else ()
@@ -333,21 +285,13 @@ def gray2alpha(
         for source, target in zip(sources, targets, strict=True):
             gray2alpha(source, target, color, white_point, black_point, negative=negative, overwrite=overwrite)
         return
-    if str(output_path) != "-":
-        if str(input_path) != "-":
-            files.refuse_inputs([output_path], [input_path])
+    inputs = [] if input_path == "-" else [input_path]
+    if output_path != "-":
+        check_output(output_path, inputs, overwrite=overwrite)
         if Path(output_path).suffix.lower() not in ("", ".png"):
             msg = "gray2alpha requires a PNG output"
             raise ValueError(msg)
-        files.check_free(Path(output_path), overwrite=overwrite)
-    # Exceptions will be caught and reported by `fire` at the CLI level.
     with open_image(input_path) as img:
-        result = igray2alpha(
-            img=img,
-            color=color,
-            white_point=white_point,
-            black_point=black_point,
-            negative=negative,
-        )
+        result = igray2alpha(img, color, white_point, black_point, negative=negative)
         copy_metadata(img, result)
-    save_image(result, output_path, overwrite=overwrite)
+    save_image(result, output_path, inputs=inputs, overwrite=overwrite)

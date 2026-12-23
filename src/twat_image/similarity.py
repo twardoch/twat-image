@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
@@ -13,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageChops, ImageOps
 
-from twat_image.files import expand_inputs, load_image
+from twat_image.files import UnsupportedSamplesError, expand_inputs, load_image
 from twat_image.pixels import to_8bit
 
 
@@ -68,7 +69,9 @@ def _occupied(target: Path, moves: dict[Path, Path]) -> bool:
 
 
 def _restore(source: Path, target: Path) -> None:
-    """Undo a link even when interrupted before the source was unlinked."""
+    """Reverse a move without replacing a new arrival at the old name."""
+    if not os.path.lexists(target):
+        return
     if not os.path.lexists(source):
         os.link(target, source, follow_symlinks=False)
     if os.path.samestat(source.lstat(), target.lstat()):
@@ -76,23 +79,29 @@ def _restore(source: Path, target: Path) -> None:
 
 
 def _apply_moves(moves: dict[Path, Path]) -> None:
-    """Link without replacement, then unlink. Undo placements before restoring original names."""
-    staged = {src: src.with_name(f".twat-{uuid.uuid4().hex}-{src.name}.tmp") for src in moves}
-    placements = {staged[src]: dst for src, dst in moves.items()}
+    """Stage atomically, then place exclusively. Undo placements before restoring original names."""
+    # Both placement and rollback need exclusive hard links. Check before moving any originals.
+    for folder in {src.parent for src in moves}:
+        with tempfile.TemporaryDirectory(dir=folder) as probe:
+            Path(probe, "a").touch()
+            os.link(Path(probe, "a"), Path(probe, "b"))
+    staged = {src: src.with_name(f".twat-{uuid.uuid4().hex}.tmp") for src in moves}
     with ExitStack() as rollback:
-        for phase in (staged, placements):
-            for source, target in phase.items():
-                try:
-                    os.link(source, target, follow_symlinks=False)
-                    rollback.callback(_restore, source, target)
-                except FileExistsError:
-                    raise
-                except BaseException:
-                    # The link syscall can succeed just before Python delivers an interrupt.
-                    if os.path.lexists(target) and os.path.samestat(source.lstat(), target.lstat()):
-                        target.unlink()
-                    raise
-                source.unlink()
+        for source, temp in staged.items():
+            rollback.callback(_restore, source, temp)
+            os.rename(source, temp)
+        for source, target in moves.items():
+            temp = staged[source]
+            try:
+                os.link(temp, target, follow_symlinks=False)
+                rollback.callback(_restore, temp, target)
+            except FileExistsError:
+                raise
+            except BaseException:
+                # The link syscall can succeed just before Python delivers an interrupt.
+                _restore(temp, target)
+                raise
+            temp.unlink()
         rollback.pop_all()
 
 
@@ -121,7 +130,7 @@ def _equivalent(kept: Image.Image, candidate: Image.Image) -> bool:
     """Allow one level per channel, preserving sharp edges and including hidden RGB and alpha."""
     if kept.width * candidate.height != candidate.width * kept.height:
         return False
-    if kept.info.get("icc_profile") != candidate.info.get("icc_profile"):
+    if any(kept.info.get(key) != candidate.info.get(key) for key in ("icc_profile", "gamma")):
         return False
     # RGBA conversion can clip high-bit-depth samples or collapse different CMYK values.
     if any(im.mode.startswith(("I", "F", "CMYK")) for im in (kept, candidate)):
@@ -145,20 +154,29 @@ def _equivalent(kept: Image.Image, candidate: Image.Image) -> bool:
 def dedup(*inputs: str | Path, apply: bool = False, recursive: bool = False) -> list[str]:
     """Delete visual duplicates, keeping the largest file of each group. Dry run unless ``--apply``."""
     report = []
-    for group in find_duplicate_images(expand_inputs(inputs, recursive=recursive)).values():
-        keep, *extra = sorted(group, key=lambda path: path.stat().st_size, reverse=True)
-        kept = load_image(keep)
-        name = str(keep) if recursive else keep.name
-        for path in extra:
-            if os.path.samefile(path, keep):  # hard link, symlink or case alias: one file, not two
-                report.append(f"kept {path} (same file as {name})")
-                continue
-            if not _equivalent(kept, load_image(path)):
-                report.append(f"kept {path} (hash candidate only for {name})")
-                continue
-            if apply:
-                path.unlink(missing_ok=True)
-            report.append(f"{'deleted' if apply else 'would delete'} {path} (keeps {name})")
+    try:
+        groups = find_duplicate_images(expand_inputs(inputs, recursive=recursive))
+    except UnsupportedSamplesError as exc:
+        return [f"kept all inputs ({exc})"]
+    for group in groups.values():
+        pending = sorted(group, key=lambda path: path.stat().st_size, reverse=True)
+        first = str(pending[0]) if recursive else pending[0].name
+        while pending:
+            keep, *extra = pending
+            name = str(keep) if recursive else keep.name
+            if len(pending) < len(group):
+                report.append(f"kept {keep} (hash candidate only for {first})")
+            kept = load_image(keep)
+            pending = []
+            for path in extra:
+                if path.samefile(keep):
+                    report.append(f"kept {path} (same file as {name})")
+                elif not _equivalent(kept, load_image(path)):
+                    pending.append(path)
+                else:
+                    if apply:
+                        path.unlink(missing_ok=True)
+                    report.append(f"{'deleted' if apply else 'would delete'} {path} (keeps {name})")
     return report
 
 
@@ -180,6 +198,8 @@ def rename_match(
     """Rename images in ``folder`` after their closest match in ``reference``. Dry run unless ``--apply``."""
     sources = expand_inputs([folder], recursive=recursive, output=reference if recursive else None)
     references = expand_inputs([reference], recursive=recursive)
+    if Path(reference).expanduser().is_file():
+        sources = [path for path in sources if not path.samefile(references[0])]
     wanted = [_thumbnail(path, size) for path in references]
     used: set[tuple[Path, str]] = set()
     mapping = []

@@ -256,11 +256,13 @@ def colsep(
         ext = source.suffix if keeps_alpha or not (alpha or alphaneg) else ".png"
         folder = Path(output).expanduser() / relative_parent(source, roots) if output else source.parent
         names += [folder / f"{source.stem}_{plate}{ext}" for plate in plate_names(mode, targets, num)]
-    remaining = iter(check_outputs(names, sources, overwrite=overwrite))
+    remaining = iter(check_outputs(names, sources, root=output, overwrite=overwrite))
     written: list[str] = []
     for source in sources:
         plates = separations(
             load_image(source), mode, colors=targets, num=num, gray=gray, alpha=alpha, alphaneg=alphaneg
         )
-        written += [str(save_image(plate, next(remaining), overwrite=overwrite)) for plate in plates.values()]
+        written += [
+            str(save_image(plate, next(remaining), inputs=sources, overwrite=overwrite)) for plate in plates.values()
+        ]
     return written

@@ -123,3 +123,6 @@ def test_scale_when_16bit_transparent_then_never_clips_samples(tmp_path: Path) -
         assert result.getpixel((1, 0)) == 32768
     with pytest.raises(ValueError, match="transparency"):
         scale.scale(str(source), width=1, output=tmp_path / "smaller.png")
+    [tiff] = scale.scale(str(source), width=2, output=tmp_path / "key.tif")
+    with Image.open(tiff) as result:
+        assert result.convert("RGBA").getchannel("A").tobytes() == bytes([0, 255])

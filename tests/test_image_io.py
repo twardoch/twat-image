@@ -3,50 +3,59 @@
 
 import os
 import sys
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
 import pytest
+import tifffile
 from PIL import Image, ImageOps
 
-from twat_image import dpi, files, genai, geometry, operations, scale, similarity
+from twat_image import dpi, files, genai, geometry, operations, optimize, printing, scale, similarity
 from twat_image.gray2alpha import gray2alpha
 from twat_image.scanify import scanify
 
 
-@pytest.mark.parametrize("kind", ["image", "bytes"])
-def test_writers_when_private_then_keep_mode(tmp_path: Path, kind: str) -> None:
+@pytest.fixture(params=[(files.save_image, Image.new("L", (1, 1))), (files.write_bytes, b"data")])
+def write(request: pytest.FixtureRequest) -> Callable:
+    writer, data = request.param
+    return partial(writer, data)
+
+
+def test_writers_when_private_then_keep_mode(tmp_path: Path, write: Callable) -> None:
     target = tmp_path / "out.png"
     previous = os.umask(0o077)
     try:
         for replace in (False, True):
-            if kind == "image":
-                files.save_image(Image.new("L", (1, 1)), target, overwrite=replace)
-            else:
-                files.write_bytes(b"data", target, overwrite=replace)
+            write(target, overwrite=replace)
             assert target.stat().st_mode & 0o777 == 0o600
     finally:
         os.umask(previous)
 
 
-@pytest.mark.parametrize("kind", ["image", "bytes"])
+def test_writers_when_directory_alias_then_refuse(tmp_path: Path, write: Callable) -> None:
+    target = tmp_path / "out.png"
+    target.symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(IsADirectoryError):
+        write(target, overwrite=True)
+    assert target.is_symlink()
+
+
 @pytest.mark.parametrize("late", [False, True])
-def test_writers_when_occupied_then_preserve_entry(tmp_path: Path, kind: str, *, late: bool) -> None:
+def test_writers_when_occupied_then_preserve_entry(tmp_path: Path, write: Callable, *, late: bool) -> None:
     target = tmp_path / "out.png"
     if not late:
         target.symlink_to("missing")
-    original = files.check_free
+    link = os.link
 
-    def create_after_check(path: Path, *, overwrite: bool) -> None:
-        original(path, overwrite=overwrite)
-        if late:
-            target.write_bytes(b"bystander")
+    def create_before_link(temp: Path, path: Path) -> None:
+        path.write_bytes(b"bystander")
+        link(temp, path)
 
-    with patch.object(files, "check_free", create_after_check), pytest.raises(FileExistsError):
-        if kind == "image":
-            files.save_image(Image.new("L", (1, 1)), target)
-        else:
-            files.write_bytes(b"data", target)
+    with patch.object(os, "link", create_before_link), pytest.raises(FileExistsError):
+        write(target)
     assert list(tmp_path.iterdir()) == [target]
     assert target.read_bytes() == b"bystander" if late else target.is_symlink()
 
@@ -77,8 +86,8 @@ def test_orientation_dpi_and_profile_when_reopened(tmp_path: Path, ext: str) -> 
     image = Image.new("RGB", (8, 4), "black")
     image.paste("white", (4, 0, 8, 4))
     exif = Image.Exif()
-    exif[274], exif[282], exif[283], exif[296] = 6, 72, 72, 2
-    image.save(path, exif=exif, dpi=(72, 72), icc_profile=b"profile")
+    exif[274], exif[282], exif[283], exif[296] = 6, 72, 144, 2
+    image.save(path, exif=exif, dpi=(72, 144), icc_profile=b"profile")
     gray2alpha(path, tmp_path / "mask.png")
     with Image.open(tmp_path / "mask.png") as mask:
         assert mask.size == (4, 8)
@@ -90,7 +99,7 @@ def test_orientation_dpi_and_profile_when_reopened(tmp_path: Path, ext: str) -> 
             assert ImageOps.exif_transpose(result).size == result.size
             assert result.height == 8
             assert result.info["icc_profile"] == b"profile"
-            assert result.info["dpi"] == pytest.approx((72, 72), abs=0.1)
+            assert result.info["dpi"] == pytest.approx((144, 72), abs=0.1)
     [copy] = dpi.dpi(str(path), set=300)
     with Image.open(copy) as result:
         assert result.info["dpi"] == pytest.approx((300, 300), abs=0.1)
@@ -171,6 +180,44 @@ def test_expand_inputs_when_output_alias_then_prune_by_identity(tmp_path: Path) 
         files.expand_inputs([out], recursive=True, output=alias)
 
 
+@pytest.mark.parametrize(
+    "writer", [operations.convert, geometry.quart, printing.colsep, scanify, optimize.optimize, gray2alpha]
+)
+def test_recursive_when_parent_escapes_then_no_writes(
+    tmp_path: Path, writer: Callable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(optimize.shutil, "which", lambda _: None)
+    out, other = tmp_path / "out", tmp_path / "other"
+    out.mkdir()
+    other.mkdir()
+    (out / "two").symlink_to(other, target_is_directory=True)
+    for folder in ("one", "two"):
+        (tmp_path / folder).mkdir()
+        Image.new("L", (2, 2)).save(tmp_path / folder / "a.png")
+    options = {"output_path": out} if writer is gray2alpha else {"output": out}
+    with pytest.raises(ValueError, match="outside"):
+        writer(tmp_path, recursive=True, overwrite=True, **options, **({"mix": 1} if writer is scanify else {}))
+    assert not (out / "one").exists() and not list(other.iterdir())
+
+
+@pytest.mark.parametrize("suffix", ["png", "jpg"])
+@pytest.mark.parametrize("named", [True, False])
+def test_recursive_when_output_link_points_outside_then_nothing_written(
+    tmp_path: Path, suffix: str, *, named: bool
+) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    src = tmp_path / "src"
+    src.mkdir()
+    Image.new("RGB", (4, 4)).save(src / "a.png")
+    other = tmp_path / "unrelated"
+    other.write_bytes(b"untouched")
+    (out / f"a.{suffix}").symlink_to(other)
+    with patch.object(optimize.shutil, "which", return_value=None), pytest.raises(ValueError, match="outside"):
+        optimize.optimize(src, recursive=True, jpeg=True, output=out / "a.png" if named else out, overwrite=True)
+    assert other.read_bytes() == b"untouched" and len(list(out.iterdir())) == 1
+
+
 def test_batch_when_output_parent_is_file_then_nothing_written(tmp_path: Path) -> None:
     out = tmp_path / "out"
     out.mkdir()
@@ -195,12 +242,28 @@ def test_dpi_when_no_existing_exif_then_sets_resolution(tmp_path: Path, ext: str
 @pytest.mark.parametrize("ext", [".png", ".tif"])
 def test_dedup_when_decoder_discards_low_bits_then_refuse(tmp_path: Path, ext: str) -> None:
     import cv2  # noqa: PLC0415
-    import numpy as np  # noqa: PLC0415
 
     for level in (256, 511):
         ok, data = cv2.imencode(ext, np.full((2, 2, 3), level, np.uint16))
         assert ok
         (tmp_path / f"{level}{ext}").write_bytes(data.tobytes())
-    with pytest.raises(ValueError, match="16-bit"):
-        similarity.dedup(tmp_path, apply=True)
+    assert "16-bit" in similarity.dedup(tmp_path, apply=True)[0]
     assert len(list(tmp_path.iterdir())) == 2
+
+
+@pytest.mark.parametrize("dtype", ["int16", "int32", "uint32", "float32", "planar", "extra"])
+def test_unsupported_samples_when_converting_then_refuse_before_encoding(
+    tmp_path: Path, dtype: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(optimize.shutil, "which", lambda _: None)
+    path = tmp_path / "in.tif"
+    if dtype == "extra":
+        tifffile.imwrite(path, np.zeros((4, 4, 4), np.uint8), photometric="rgb", extrasamples="unspecified")
+    elif dtype == "planar":
+        tifffile.imwrite(path, np.zeros((3, 4, 4), np.uint16), photometric="rgb", planarconfig="separate")
+    else:
+        tifffile.imwrite(path, np.ones((2, 6), dtype))
+    with pytest.raises(ValueError, match="samples"):
+        optimize.optimize(path, convert=True, lossy=False)
+    assert list(tmp_path.iterdir()) == [path]
+    assert similarity.dedup(path, apply=True)

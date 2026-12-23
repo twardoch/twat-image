@@ -10,7 +10,7 @@ All deterministic operations live in `twat_image.operations` and are re-exported
 
 ### `scale_image`
 
-Resize an image. Provide `width`, `height`, or `factor`; the other dimension is inferred to preserve aspect ratio.
+Set one dimension to keep proportions, both for an exact size, `factor` for a multiplier or `fit` for the longer edge.
 
 ```python
 from twat_image import scale_image
@@ -21,7 +21,7 @@ half   = scale_image(img, factor=0.5)         # 50% of original
 exact  = scale_image(img, width=200, height=100)  # forced dimensions
 ```
 
-Uses `Image.Resampling.LANCZOS` for high-quality downscaling.
+The default Pillow engine uses `Image.Resampling.LANCZOS`.
 
 ### `crop_image`
 
@@ -35,7 +35,7 @@ region = crop_image(img, 10, 10, 300, 300)
 
 ### `outcrop_image`
 
-Extend an image by padding each edge. The new canvas is filled with the specified `fill_color` (default white).
+Extend an image with transparent padding. Set `fill` to choose another colour.
 
 ```python
 from twat_image import outcrop_image
@@ -99,7 +99,7 @@ print(f"{meta.width}×{meta.height} {meta.mode} ({meta.format})")
 
 ### `find_duplicate_images`
 
-Group a list of paths by visual similarity using average hashing. Returns a list of lists; each inner list is a group of visually identical files.
+Each average hash maps to a list of candidate paths. Different images can share a hash.
 
 ```python
 from pathlib import Path
@@ -107,8 +107,8 @@ from twat_image import find_duplicate_images
 
 paths = list(Path("photos/").glob("*.jpg"))
 groups = find_duplicate_images(paths)
-for group in groups:
-    print("Duplicates:", [str(p) for p in group])
+for group in groups.values():
+    print("Candidates", [str(p) for p in group])
 ```
 
 ### `image_fingerprint`
@@ -118,5 +118,5 @@ Return the average-hash fingerprint string for a single image.
 ```python
 from twat_image import image_fingerprint
 
-fp = image_fingerprint("photo.jpg")
+fp = image_fingerprint(img)
 ```

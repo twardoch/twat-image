@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image
+from twat.common.files import check_output
 
 from twat_image.alpha import alpha_from_diff
 from twat_image.color import normalize_image
-from twat_image.files import expand_inputs, load_image, plan_outputs, refuse_inputs, save_image
+from twat_image.files import expand_inputs, load_image, plan_outputs, save_image
 from twat_image.geometry import crop_image, outcrop_image
 from twat_image.scale import scale_image
 from twat_image.similarity import find_duplicate_images, image_fingerprint
@@ -46,16 +47,15 @@ def convert_image(
     input_path: str | Path, output_path: str | Path, *, fmt: str | None = None, overwrite: bool = False
 ) -> Path:
     """Convert an image file to another format using Pillow."""
-    target = Path(output_path)
-    refuse_inputs([target], [input_path])
+    target = check_output(output_path, [input_path], overwrite=overwrite)
+    wanted = None
     if fmt:
         extensions = Image.registered_extensions()
         wanted = extensions.get(f".{fmt.lower().lstrip('.')}")
         if not wanted or (target.suffix and extensions.get(target.suffix.lower()) != wanted):
             msg = f"requested format {fmt!r} conflicts with output {target.name}"
             raise ValueError(msg)
-        return save_image(load_image(input_path), target, overwrite=overwrite, format=wanted)
-    return save_image(load_image(input_path), target, overwrite=overwrite)
+    return save_image(load_image(input_path), target, inputs=[input_path], overwrite=overwrite, format=wanted)
 
 
 def convert(

@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from twat_image import similarity
 
@@ -120,6 +120,18 @@ def test_dedup_when_hash_collides_then_report_without_deleting(tmp_path: Path) -
     report = similarity.dedup(tmp_path, apply=True)
     assert len(report) == 3 and all("candidate" in line for line in report)
     assert len(list(tmp_path.iterdir())) == 4
+    Image.new("RGBA", (16, 16), "blue").save(tmp_path / "copy.png")
+    similarity.dedup(tmp_path, apply=True)
+    assert not (tmp_path / "copy.png").exists() and len(list(tmp_path.iterdir())) == 4
+
+
+def test_dedup_when_profiles_or_gamma_differ_then_keep_all(tmp_path: Path) -> None:
+    for name, gamma, profile in (("a", 45000, b"a"), ("b", 100000, b"a"), ("c", 45000, b"b")):
+        info = PngImagePlugin.PngInfo()
+        info.add(b"gAMA", gamma.to_bytes(4))
+        Image.new("L", (2, 2)).save(tmp_path / f"{name}.png", pnginfo=info, icc_profile=profile)
+    assert len(similarity.dedup(tmp_path, apply=True)) == 2
+    assert len(list(tmp_path.iterdir())) == 3
 
 
 def test_dedup_when_clipped_gray_would_match_then_keep_both(tmp_path: Path) -> None:
@@ -181,6 +193,22 @@ def test_rename_match_when_recursive_then_nested_references_unchanged(tmp_path: 
     for sub in ("one", "two"):
         assert any(str(Path(sub) / "a.png") in line for line in report)
         assert _level(tmp_path / sub / "r.png") == 55
+    target = _solid(ref / "z.png", 200)
+    similarity.rename_match(tmp_path, target, recursive=True, apply=True)
+    assert _level(target) == 200
+
+
+def test_sort_when_editor_saves_then_both_survive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _solid(tmp_path / ("x" * 210 + ".png"), 50)
+    rename = os.rename
+
+    def save(src: Path, dst: Path) -> None:
+        rename(src, dst)
+        _solid(src, 200)
+
+    monkeypatch.setattr(os, "rename", save)
+    similarity.sort(tmp_path, apply=True)
+    assert _level(source) == 200 and _level(next(tmp_path.glob("1--*.png"))) == 50
 
 
 def test_sort_when_oriented_then_dimensions_and_hash_upright(tmp_path: Path) -> None:
@@ -195,35 +223,28 @@ def test_sort_when_oriented_then_dimensions_and_hash_upright(tmp_path: Path) -> 
     assert all("8x4" in line for line in similarity.sort(tmp_path))
 
 
-@pytest.mark.parametrize("fail_at", [2, 6])
+@pytest.mark.parametrize("fail_at", [2, 3])
 @pytest.mark.parametrize("failure", [OSError, KeyboardInterrupt])
-@pytest.mark.parametrize("operation", ["link", "unlink"])
+@pytest.mark.parametrize("operation", ["rename", "link", "unlink"])
 def test_rename_when_cycle_interrupted_then_restores_originals(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: type[BaseException], fail_at: int, operation: str
 ) -> None:
     paths = [_solid(tmp_path / f"{n}.png", n) for n in range(3)]
     before = {path: path.read_bytes() for path in paths}
-    link, unlink = os.link, Path.unlink
-    calls = 0
+    owner = Path if operation == "unlink" else os
+    original = getattr(owner, operation)
+    calls = -1 if operation == "link" else 0  # exclude the link support check
 
-    def interrupt() -> None:
+    def interrupt(*args: Path, **options: bool) -> None:
         nonlocal calls
         calls += 1
+        if calls == fail_at and operation == "unlink":
+            raise failure
+        original(*args, **options)
         if calls == fail_at:
             raise failure
 
-    def after_link(src: Path, dst: Path, **options: bool) -> None:
-        link(src, dst, **options)
-        interrupt()
-
-    def before_unlink(path: Path) -> None:
-        interrupt()
-        unlink(path)
-
-    if operation == "link":
-        monkeypatch.setattr(os, "link", after_link)
-    else:
-        monkeypatch.setattr(Path, "unlink", before_unlink)
+    monkeypatch.setattr(owner, operation, interrupt)
     with pytest.raises(failure):
         similarity._rename(list(zip(paths, [*paths[1:], paths[0]], strict=True)), apply=True)
     assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
@@ -248,20 +269,25 @@ def test_rename_when_case_alias_of_bystander_hard_link_then_skip(tmp_path: Path)
     assert bystander.samefile(source)
 
 
-def test_rename_when_target_arrives_after_preflight_then_restore_source(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("unsupported", [False, True])
+def test_rename_when_placement_fails_then_restore_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, unsupported: bool
 ) -> None:
     source = _solid(tmp_path / "source.png", 50)
     target = tmp_path / "target.png"
     link = os.link
 
     def create_bystander(src: Path, dst: Path, **options: bool) -> None:
+        if unsupported:
+            assert source.exists(), "check link support before staging"
+            raise OSError
         if dst == target:
-            assert source.name in src.name
+            assert src.parent == source.parent and src != source
             target.write_bytes(b"bystander")
         link(src, dst, **options)
 
     monkeypatch.setattr(os, "link", create_bystander)
-    with pytest.raises(FileExistsError):
+    with pytest.raises(OSError if unsupported else FileExistsError):
         similarity._rename([(source, target)], apply=True)
-    assert target.read_bytes() == b"bystander" and _level(source) == 50
+    assert _level(source) == 50
+    assert not target.exists() if unsupported else target.read_bytes() == b"bystander"

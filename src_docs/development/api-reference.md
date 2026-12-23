@@ -62,7 +62,7 @@ Return a contrast-normalised copy of `image`.
 
 ### `scale_image(image, *, width=None, height=None, factor=None, fit=None, engine='pillow', quality='best')`
 
-Resize `image`. Exactly one of the three keyword args should be provided.
+Use one dimension for a proportional resize or both for an exact size. `factor` overrides dimensions and `fit` overrides `factor` to set the longer edge.
 
 ### `crop_image(image, left, upper, right, lower)`
 
@@ -70,7 +70,7 @@ Crop to the given pixel rectangle.
 
 ### `outcrop_image(image, *, left=0, right=0, top=0, bottom=0, fill=(0, 0, 0, 0))`
 
-Extend canvas by padding each edge.
+Add transparent padding by default, or set `fill` to a colour.
 
 ### `convert_image(src, dst, *, fmt=None, overwrite=False)`
 
@@ -80,13 +80,13 @@ Transcode `src` to `dst`, inferring format from the file extension.
 
 Return an `ImageMetadata` for the image at `path`.
 
-### `image_fingerprint(path)`
+### `image_fingerprint(image)`
 
-Return the average-hash fingerprint string for the image at `path`.
+Return the average-hash fingerprint string for a Pillow image.
 
 ### `find_duplicate_images(paths)`
 
-Group `paths` by visual similarity. Returns `list[list[Path]]`; each inner list is one duplicate group.
+Return `dict[str, list[Path]]` keyed by average hash. A match identifies candidates for comparison.
 
 ## `twat_image.genai`
 

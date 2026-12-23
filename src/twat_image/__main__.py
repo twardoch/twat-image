@@ -1,14 +1,11 @@
 # this_file: src/twat_image/__main__.py
-"""Fire CLI entry point for twat-image."""
+"""CLI entry point for twat-image."""
 
 from __future__ import annotations
 
-import functools
-import inspect
-from collections.abc import Callable
-from typing import Any
+from functools import partial
 
-import fire
+from twat.common.cli import run_cli
 
 from twat_image.__version__ import __version__
 from twat_image.alpha import flatten, gray, matte
@@ -47,12 +44,11 @@ def _genai_edit(prompt: str, input_image: str, *, output_dir: str = "generated_i
     edit_image(prompt, input_image, output_dir=output_dir)
 
 
-GENAI_COMMANDS: dict[str, Any] = {
+GENAI_COMMANDS = {
     "generate": _genai_generate,
     "edit": _genai_edit,
 }
 
-# Explicit allow-list; never fire.Fire(module).
 COMMANDS: dict[str, object] = {
     "version": _version,
     "info": info,
@@ -90,51 +86,14 @@ COMMANDS: dict[str, object] = {
 }
 
 
-def _to_bool(name: str, value: object) -> bool:
-    if isinstance(value, bool):
-        return value
-    text = str(value).lower()
-    if text in ("true", "false"):
-        return text == "true"
-    msg = f"--{name} takes true or false, got {value!r}"
-    raise ValueError(msg)
-
-
-def _strict_booleans(command: Callable[..., object]) -> Callable[..., object]:
-    """Fire hands ``--flag=false`` over as a truthy string; convert or reject before the call."""
-    signature = inspect.signature(command)
-    flags = {name for name, parameter in signature.parameters.items() if parameter.annotation == "bool"}
-    if not flags:
-        return command
-
-    @functools.wraps(command)
-    def checked(*args: object, **kwargs: object) -> object:
-        kwargs.update({name: _to_bool(name, kwargs[name]) for name in flags & kwargs.keys()})
-        return command(*args, **kwargs)
-
-    checked.__signature__ = signature  # type: ignore[attr-defined]
-    return checked
-
-
-COMMANDS.update({name: _strict_booleans(command) for name, command in COMMANDS.items() if callable(command)})
-
-
 def main() -> None:
     """Run the twat-image CLI."""
-    fire.Fire(COMMANDS, name="twat-image")
-
-
-def _script(name: str) -> Callable[[], None]:
-    """Build the ``twat-image-<name>`` entry point."""
-
-    def run() -> None:
-        fire.Fire(COMMANDS[name], name=f"twat-image-{name}")
-
-    return run
+    run_cli(COMMANDS, name="twat-image")
 
 
 # cmd_crop, cmd_psd_build, ...: targets of [project.scripts]
-globals().update({f"cmd_{name.replace('-', '_')}": _script(name) for name in COMMANDS})
+for name, command in COMMANDS.items():
+    globals()[f"cmd_{name.replace('-', '_')}"] = partial(run_cli, command, name=f"twat-image-{name}")
 
 
 if __name__ == "__main__":

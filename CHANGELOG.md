@@ -23,13 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   converted files is 1024 pixels. Set `--max-width` to change it. Originals stay in place.
 
 ### Changed
-- Python 3.12 or later.
+- Python 3.12 or later and `twat>=3.0.0`. The host validates arguments before dispatch. Help never runs
+  the command. Unknown, repeated and abbreviated options exit with status 2. Use full names such as
+  `--output`. Paths and prompts stay literal, including `2024_01`. Use `--` before literal arguments.
 - `scale`, `crop`, `outcrop`, `normalize` and `convert` now take `INPUTS...` and `--output` instead of
   `INPUT OUTPUT`; `crop` takes `--box L,T,R,B` instead of four positionals.
 - No command overwrites a file without `--overwrite`; `dedup`, `sort` and `rename-match` need `--apply`.
 - `outcrop` output is always RGBA PNG by default.
 - For the old 16:9 canvas use `outcrop --ratio 16:9`. Without margins or a ratio the canvas keeps its size.
-  A zero crop axis keeps that dimension. Use `--size 0:100` on the CLI because Fire reads `0x100` as hex.
+  A zero crop axis keeps that dimension. Both `--size 0:100` and `--size 0x100` work.
   Centred recanvas crops take the extra pixel off the right or bottom. Canvas dimensions must be positive.
 - `scale` rounds derived dimensions to the nearest pixel with ties to even. A 5×3 image at width 3 becomes 3×2.
 - `sort` uses `N--name-WxH` names. Numeric-only naming was dropped. Folder scans for `sort`, `rename-match`
@@ -46,7 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 - The `image_alpha_utils` import alias and the `imagealpha` script.
-- The `upload` extra and the `twat`/`twat-fs` requirements of `all`; no code here used them.
+- The `upload` extra and the `twat-fs` requirement of `all`.
 
 ### Fixed
 - The benchmark tests now have their `pytest-benchmark` fixture.
@@ -54,22 +56,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Boolean options take `true` or `false` only, so `--apply=false` and `--overwrite=false` mean false.
 - An output that is one of the inputs (path, symlink or hard link) is refused, even with `--overwrite`.
 - `dedup` never deletes a second name of the file it keeps.
-- A hash match now prompts an aspect, profile and pixel comparison including alpha. Uncertain candidates
-  stay on disk. Renames roll back on exceptions and interrupts. Temporary names include the original name.
-- Writers preserve replacement permissions, respect the creation mask and refuse occupied names
-  atomically without overwrite. Optimisation checks all potential destinations before writing, verifies
-  decoded candidates and keeps originals on ties. Lossless output must match decoded pixels.
-- Batch preflight rejects animation, multiple pages and 16-bit colour samples that Pillow would truncate.
+- Each hash group can contain several duplicate sets. `dedup` compares aspect, gamma, ICC and pixels including alpha.
+  Unsupported samples leave the batch intact. Renames use a single move to a short sibling name, protect
+  reference files and roll back on exceptions and interrupts.
+- Shared writers respect replacement permissions and the creation mask. Recursive batches reject parents
+  outside the selected output tree before writing. Optimisation checks all destinations and keeps originals
+  on ties. Lossless output must match decoded pixels. Lossy PNGs and full-chroma JPEGs must preserve alpha
+  within one level and average at most 32 levels of absolute RGB error. In-place JPEG conversion refuses
+  new files with broader permissions.
+- Batch preflight rejects animation, multiple pages, signed and 32-bit samples, extra TIFF channels and
+  16-bit colour including planar TIFF. Keyed 16-bit grayscale goes to TIFF as normalised 8-bit gray with alpha.
   Supported scaling preserves 16-bit grayscale and CMYK. Eight-bit operations normalise grayscale,
   resolve palette transparency and require a usable profile for CMYK conversion.
 - OpenCV scales premultiplied colours. Cutouts combine the mask with the existing alpha channel.
-  Pixel operations read images upright and carry compatible ICC and DPI metadata. Setting DPI updates
+  Upright images retain compatible ICC profiles and swap DPI axes when orientation swaps axes. Setting DPI updates
   EXIF resolution and units. Alpha and format conflicts fail before saving.
 - Dominant-colour plates require enough distinct colours and populated clusters.
 - Both optional AI adapters name `twat-image[genai]` when unavailable. The CLI safety test blocks external
-  optimizers. CI checks source types and the suite exercises centred recanvas through Fire.
-- Offline verification passed 386 tests, including image round trips, interrupted renames and batch
-  collisions. Ruff checks, formatting and source mypy passed. See `WORK.md` for the Hatch fallback.
+  optimizers. CI checks source types and the suite exercises centred recanvas through the host launcher.
+- Offline Hatch and a separate wheel-only host run each passed 448 tests. Ruff and source mypy passed.
 
 ## [Unreleased]
 

@@ -6,22 +6,24 @@ from __future__ import annotations
 import io
 import re
 import shutil
-import stat
 import subprocess
 import tempfile
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
 
-from PIL import Image
+import numpy as np
+from PIL import Image, ImageChops
+from twat.common.files import check_output
 
-from twat_image.files import check_outputs, expand_inputs, load_image, plan_outputs, refuse_inputs, write_bytes
+from twat_image.files import check_outputs, expand_inputs, load_image, plan_outputs, write_bytes
 from twat_image.scale import scale_image
 
 BINARIES = ("pngquant", "optipng", "pngcrush")
 OPTIPNG_LEVELS = {1: ["-o2"], 2: ["-o5"], 3: ["-o7", "-zm", "1-9"]}
 TOOL_TIMEOUT = 600
 CONVERT_WIDTH = 1024
+MAX_MEAN_RGB_ERROR = 32
 PNG_END = bytes.fromhex("00000000 49454e44 ae426082")
 
 
@@ -38,6 +40,12 @@ def _run(command: list[str], result: Path) -> bool:
     except subprocess.TimeoutExpired:
         return False
     return done.returncode == 0 and result.is_file() and result.stat().st_size > 0
+
+
+def _acceptable_loss(rgba: Image.Image, candidate: Image.Image) -> bool:
+    """Allow one level of alpha error per pixel and bounded mean absolute RGB error."""
+    delta = np.asarray(ImageChops.difference(rgba, candidate.convert("RGBA")))
+    return bool(delta[..., 3].max() <= 1 and delta[..., :3].mean() <= MAX_MEAN_RGB_ERROR)
 
 
 def _valid_png(path: Path, expected: Image.Image, *, lossy: bool) -> bool:
@@ -61,10 +69,13 @@ def _valid_png(path: Path, expected: Image.Image, *, lossy: bool) -> bool:
             and image.info.get("transparency") == expected.info.get("transparency")
             and image.tobytes() == expected.tobytes()
         )
-    return lossy or image.convert("RGBA").tobytes() == expected.convert("RGBA").tobytes()
+    rgba = expected.convert("RGBA")
+    return _acceptable_loss(rgba, image) if lossy else image.convert("RGBA").tobytes() == rgba.tobytes()
 
 
-def _candidates(source: Path, work: Path, *, lossy: bool, quality: str, level: int, strip: bool) -> dict[str, Path]:
+def _candidates(
+    source: Path, work: Path, expected: Image.Image, *, lossy: bool, quality: str, level: int, strip: bool
+) -> dict[str, Path]:
     """Run each available tool; return the files they produced, keyed by tool chain."""
     tools = {name: shutil.which(name) for name in BINARIES}
     oxipng = _oxipng()
@@ -77,7 +88,7 @@ def _candidates(source: Path, work: Path, *, lossy: bool, quality: str, level: i
         quant = work / "quant.png"
         command = [tools["pngquant"], "--force", "--speed", "1", "--quality", quality, "--output", str(quant)]
         if _run([*command, *(["--strip"] if strip else []), "--", str(source)], quant) and _valid_png(
-            quant, load_image(source), lossy=True
+            quant, expected, lossy=True
         ):
             found["pngquant"] = base = quant
             prefix = "pngquant+"
@@ -107,10 +118,11 @@ def _jpeg_bytes(image: Image.Image, quality: int, *, strip: bool) -> bytes | Non
         return None
     buffer = io.BytesIO()
     metadata = {} if strip else {key: image.info[key] for key in ("dpi", "icc_profile") if key in image.info}
-    rgba.convert("RGB").save(buffer, format="JPEG", quality=quality, optimize=True, progressive=True, **metadata)
+    rgba.convert("RGB").save(
+        buffer, format="JPEG", quality=quality, subsampling=0, optimize=True, progressive=True, **metadata
+    )
     with Image.open(buffer, formats=["JPEG"]) as result:
-        result.load()
-        if result.size != image.size:
+        if result.size != image.size or not _acceptable_loss(rgba, result):
             return None
     return buffer.getvalue()
 
@@ -177,11 +189,11 @@ def optimize(
             if original.mode == "CMYK":
                 msg = f"{source}: convert CMYK to RGB with a colour profile first"
                 raise ValueError(msg)
+    protected = {*sources, *(Path(p).expanduser() for p in inputs)}
     if inplace:
         targets = sources
-        protected = {*sources, *(Path(str(p)).expanduser() for p in inputs)}
         for source in sources:
-            refuse_inputs([source], list(protected - {source}))
+            check_output(source, protected - {source}, overwrite=True)
     else:
         targets = plan_outputs(
             sources, output, "opt", ext="png", roots=inputs if recursive else (), overwrite=overwrite
@@ -191,7 +203,9 @@ def optimize(
             raise ValueError(msg)
     if jpeg:
         alternatives = [p.with_suffix(".jpg") for p in targets]
-        check_outputs(alternatives if inplace else [*targets, *alternatives], sources, overwrite=overwrite)
+        root = Path(output).expanduser() if output else None
+        planned = alternatives if inplace else [*targets, *alternatives]
+        check_outputs(planned, sources, overwrite=overwrite, root=None if targets == [root] else root)
 
     report = []
     for source, target in zip(sources, targets, strict=True):
@@ -199,7 +213,7 @@ def optimize(
             work = Path(folder)
             start, image, action = _prepare(source, work, max_width)
             found = _candidates(
-                start, work, lossy=lossy and image.mode != "I;16", quality=quality, level=level, strip=strip
+                start, work, image, lossy=lossy and image.mode != "I;16", quality=quality, level=level, strip=strip
             )
             tool, best = action, start
             expected = load_image(found["pngquant"]) if "pngquant" in found else image
@@ -213,8 +227,9 @@ def optimize(
         before = source.stat()
         if not dry_run:
             if destination != source or tool != "unchanged":
-                mode = stat.S_IMODE(before.st_mode) if inplace and not destination.exists() else None
-                write_bytes(data, destination, overwrite=overwrite or destination == source, mode=mode)
+                keep = list(protected - {source}) if destination == source else sources
+                mode = before.st_mode if inplace and destination != source and not destination.exists() else None
+                write_bytes(data, destination, inputs=keep, overwrite=overwrite or destination == source, mode=mode)
             if inplace and destination != source:
                 source.unlink()
         if action not in ("unchanged", tool):

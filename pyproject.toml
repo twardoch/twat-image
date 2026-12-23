@@ -24,7 +24,7 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: Implementation :: CPython",
 ]
-dependencies = ["fire", "numpy", "pillow"]
+dependencies = ["twat>=3.0.0", "numpy", "pillow"]
 
 [[project.authors]]
 name = "Adam Twardoch"
@@ -121,17 +121,16 @@ dependencies = [
   "mypy>=1.15.0", # Static type checker
   "ruff>=0.9.6",  # Fast Python linter
   # Add project's direct runtime dependencies for MyPy analysis
-  "fire",
+  "twat>=3.0.0",
   "numpy",
   "pillow",
   "types-Pillow",
-  # pytest is needed for test file analysis by mypy if not already pulled in
   "pytest>=8.3.4",
 ]
 
 # Linting environment scripts
 [tool.hatch.envs.lint.scripts]
-typing = "mypy --install-types --non-interactive {args:src/twat_image tests}"
+typing = "mypy --install-types --non-interactive {args:src/twat_image}"
 style = ["ruff check {args:.}", "ruff format {args:.}"]
 fmt = ["ruff format {args:.}", "ruff check --fix {args:.}"]
 all = ["style", "typing"]
@@ -215,8 +214,12 @@ warn_no_return = true
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = ["fire", "webcolors", "cv2", "wand.*", "skimage.*", "scipy.*", "oxipng", "Vision", "AppKit", "Quartz", "Foundation"]
+module = ["webcolors", "cv2", "wand.*", "skimage.*", "scipy.*", "oxipng", "Vision", "AppKit", "Quartz", "Foundation"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "twat.*"
+follow_untyped_imports = true
 
 # Coverage.py configuration for test coverage
 [tool.coverage.run]

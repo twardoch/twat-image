@@ -135,21 +135,22 @@ def proxy_delta(
     overwrite: bool = False,
 ) -> list[str]:
     """Write the change and optional residual. Give the split width or height to verify proxy size."""
+    sources = [original, processed]
     [target] = plan_outputs(
-        [Path(str(original))], output, "delta", ext="png", overwrite=overwrite, joiner="_", protect=[processed]
+        [Path(original)], output, "delta", ext="png", overwrite=overwrite, joiner="_", protect=[processed]
     )
     residual = target.with_name(f"{target.stem}_refined.png")
     if refine:
-        check_outputs([residual], [original, processed], overwrite=overwrite)
-    full, edited = load_image(str(original)), load_image(str(processed))
+        check_outputs([residual], sources, overwrite=overwrite)
+    full, edited = load_image(original), load_image(processed)
     if width is not None or height is not None:
         expected = proxy_size(full.size, width, height)
         if edited.size != expected:
             msg = f"processed image size {edited.size} does not match proxy size {expected}"
             raise ValueError(msg)
-    written = [str(save_image(delta_image(full, edited), target, overwrite=overwrite))]
+    written = [str(save_image(delta_image(full, edited), target, inputs=sources, overwrite=overwrite))]
     if refine:
-        written.append(str(save_image(refine_image(full, edited), residual, overwrite=overwrite)))
+        written.append(str(save_image(refine_image(full, edited), residual, inputs=sources, overwrite=overwrite)))
     return written
 
 
@@ -169,15 +170,9 @@ def proxy_merge(
     if command and not ("%i" in command and "%o" in command):
         msg = "--command needs both %i (input) and %o (output)"
         raise ValueError(msg)
+    paths = [path for path in (delta, refined) if path]
     [target] = plan_outputs(
-        [Path(str(original))],
-        output,
-        "merged",
-        ext="png",
-        overwrite=overwrite,
-        joiner="_",
-        protect=[path for path in (delta, refined) if path],
+        [Path(original)], output, "merged", ext="png", overwrite=overwrite, joiner="_", protect=paths
     )
-    deltas = [load_image(str(path)) for path in (delta, refined) if path]
-    result = apply_delta(load_image(str(original)), *deltas, command=command)
-    return str(save_image(result, target, overwrite=overwrite))
+    result = apply_delta(load_image(original), *map(load_image, paths), command=command)
+    return str(save_image(result, target, inputs=[original, *paths], overwrite=overwrite))

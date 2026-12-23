@@ -130,12 +130,13 @@ def scanify(
     if mix:
         targets = check_outputs(
             [
-                (Path(str(output)).expanduser() / relative_parent(src, roots) if output else src.parent)
+                (Path(output).expanduser() / relative_parent(src, roots) if output else src.parent)
                 / f"{src.stem}-scan-{n:03d}.jpg"
                 for src in sources
                 for n in range(1, mix + 1)
             ],
             sources,
+            root=output,
             overwrite=overwrite,
         )
     else:
@@ -148,11 +149,7 @@ def scanify(
             settings = variant_settings(index) if mix else fixed
             page, jpeg_quality = scanify_image(image, settings, seed=None if seed is None else seed + index)
             target = next(remaining)
-            written.append(
-                str(
-                    save_image(
-                        copy_metadata(image, page), target, overwrite=overwrite, quality=jpeg_quality, optimize=True
-                    )
-                )
-            )
+            page = copy_metadata(image, page)
+            saved = save_image(page, target, inputs=sources, overwrite=overwrite, quality=jpeg_quality, optimize=True)
+            written.append(str(saved))
     return written
