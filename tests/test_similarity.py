@@ -1,5 +1,6 @@
 # this_file: tests/test_similarity.py
 import os
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -318,6 +319,7 @@ def test_rename_when_existence_check_is_stale_then_keep_new_arrival(
         assert _level(source) == 50
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows needs no reservation")
 def test_rename_when_syscall_fails_then_remove_reservation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _solid(tmp_path / "source.png", 50)
     target = tmp_path / "target.png"
@@ -388,3 +390,25 @@ def test_reserve_when_on_windows_then_leave_name_free_for_rename(
         with similarity._reserve(target):
             present = os.path.lexists(target)
     assert not present
+
+
+def test_moves_when_windows_target_appears_then_restore_original_and_keep_newcomer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, target = tmp_path / "a.png", tmp_path / "b.png"
+    source.write_text("original")
+    rename = os.rename
+
+    def windows_rename(old: Path, new: Path) -> None:
+        if new == target:
+            target.write_text("newcomer")
+        if os.path.lexists(new):
+            raise FileExistsError(new)
+        rename(old, new)
+
+    monkeypatch.setattr(similarity, "_reserve", lambda _target: nullcontext())
+    monkeypatch.setattr(similarity.os, "rename", windows_rename)
+    with pytest.raises(FileExistsError):
+        similarity._apply_moves({source: target})
+    assert source.read_text() == "original" and target.read_text() == "newcomer"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.png", "b.png"]

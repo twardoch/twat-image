@@ -113,7 +113,12 @@ def _apply_moves(moves: dict[Path, Path]) -> None:
         with _reserve(target):
             # An interrupt can arrive immediately after the syscall succeeds.
             steps.append((original, source, target))
-            os.rename(source, target)
+            try:
+                os.rename(source, target)
+            except OSError:
+                if os.path.lexists(source):
+                    steps.pop()  # Nothing moved. Rollback must not touch a newcomer at the target.
+                raise
 
     try:
         for source in moves:
