@@ -245,7 +245,13 @@ macos = [
   "pyobjc-framework-Vision; sys_platform == 'darwin'",
 ]
 scale = ["opencv-python-headless", "wand"]
-test = ["pytest>=8.3.4", "pytest-cov>=6.0.0", "pytest-xdist>=3.6.1", "pytest-benchmark>=5.1.0"]
+test = [
+  "pytest>=8.3.4",
+  "pytest-cov>=6.0.0",
+  "pytest-xdist>=3.6.1",
+  "pytest-benchmark>=5.1.0",
+  "twat-image[color,optimize,psd,scale]",
+]
 dev = ["pre-commit>=4.1.0", "ruff>=0.9.6", "mypy>=1.15.0"]
 docs = ["mkdocs>=1.6.0", "mkdocs-material>=9.5.0", "mkdocstrings[python]>=0.27.0"]
 all = ["twat-image[color,genai,macos,optimize,psd,scale]"]

@@ -39,6 +39,8 @@ def set_dpi(source: str | Path, target: str | Path, value: float, *, overwrite: 
         options: dict[str, object] = {"format": image.format, "dpi": (float(value), float(value))}
         if "icc_profile" in image.info:
             options["icc_profile"] = image.info["icc_profile"]
+        if "exif" in image.info and image.format in ("JPEG", "PNG"):
+            options["exif"] = image.info["exif"]  # carries the orientation tag
         if image.format == "JPEG":
             options["quality"] = "keep"
         elif image.format == "TIFF" and "compression" in image.info:

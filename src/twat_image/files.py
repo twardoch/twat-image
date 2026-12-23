@@ -40,7 +40,7 @@ def coerce_color(value: ColorValue) -> tuple[int, int, int, int]:
 
 
 def expand_inputs(inputs: Inputs, *, recursive: bool = False) -> list[Path]:
-    """Expand files and folders into a list of image files."""
+    """Expand files and folders into a list of image files, each real file once."""
     paths: list[Path] = []
     for item in inputs:
         path = Path(str(item)).expanduser()
@@ -55,7 +55,13 @@ def expand_inputs(inputs: Inputs, *, recursive: bool = False) -> list[Path]:
     if not paths:
         msg = "no input images"
         raise ValueError(msg)
-    return paths
+    # A file reached twice (or through a symlink) must not count as its own duplicate; keep the real one.
+    unique: dict[Path, Path] = {}
+    for path in paths:
+        key = path.resolve()
+        if key not in unique or unique[key].is_symlink():
+            unique[key] = path
+    return list(unique.values())
 
 
 def load_image(path: str | Path) -> Image.Image:
@@ -123,6 +129,11 @@ def plan_outputs(
         outputs = [target / f"{src.stem}{ext or src.suffix}" for src in sources]
     else:
         outputs = [src.with_name(f"{src.stem}{joiner}{tag}{ext or src.suffix}") for src in sources]
+    return check_outputs(outputs, overwrite=overwrite)
+
+
+def check_outputs(outputs: list[Path], *, overwrite: bool = False) -> list[Path]:
+    """Fail before writing anything if two results share a name or a file is in the way."""
     if len({str(p).lower() for p in outputs}) != len(outputs):
         msg = "several inputs map to the same output name"
         raise ValueError(msg)

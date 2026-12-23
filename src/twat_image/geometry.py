@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw
 from twat_image.files import (
     ColorValue,
     Inputs,
+    check_outputs,
     coerce_color,
     expand_inputs,
     load_image,
@@ -206,18 +207,13 @@ def border(
 def quart(*inputs: str, output: str | Path | None = None, overwrite: bool = False) -> list[str]:
     """Split each image into four PNG quarters named ``<stem>-1.png`` to ``-4``."""
     sources = expand_inputs(inputs)
-    plans = [
-        plan_outputs(
-            [Path(f"{src.stem}-{n}") for n in range(1, 5)],
-            output or src.parent,
-            "",
-            ext="png",
-            overwrite=overwrite,
-        )
-        for src in sources
-    ]
+    targets = check_outputs(
+        [Path(str(output) if output else src.parent) / f"{src.stem}-{n}.png" for src in sources for n in range(1, 5)],
+        overwrite=overwrite,
+    )
     written: list[str] = []
-    for src, targets in zip(sources, plans, strict=True):
-        for part, target in zip(quarters(load_image(src)), targets, strict=True):
-            written.append(str(save_image(part, target, overwrite=overwrite)))
+    remaining = iter(targets)
+    for src in sources:
+        for part in quarters(load_image(src)):
+            written.append(str(save_image(part, next(remaining), overwrite=overwrite)))
     return written

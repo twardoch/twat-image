@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
 
 from twat_image.alpha import flatten_onto
-from twat_image.files import expand_inputs, load_image, plan_outputs, save_image
+from twat_image.files import check_outputs, expand_inputs, load_image, plan_outputs, save_image
 
 Range = tuple[float, float]
 
@@ -118,9 +118,14 @@ def scanify(
         msg = "ranges take two numbers, for example --rotation -1,1"
         raise ValueError(msg)
     if mix:
-        names = [Path(f"{src.stem}-scan-{n:03d}") for src in sources for n in range(1, mix + 1)]
-        folder = output or sources[0].parent
-        targets = plan_outputs(names, folder, "", ext="jpg", overwrite=overwrite)
+        targets = check_outputs(
+            [
+                Path(str(output) if output else src.parent) / f"{src.stem}-scan-{n:03d}.jpg"
+                for src in sources
+                for n in range(1, mix + 1)
+            ],
+            overwrite=overwrite,
+        )
     else:
         targets = plan_outputs(sources, output, "scan", ext="jpg", overwrite=overwrite)
     written: list[str] = []

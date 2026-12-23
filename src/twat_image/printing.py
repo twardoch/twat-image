@@ -12,10 +12,10 @@ from PIL import Image
 
 from twat_image.files import (
     ColorValue,
+    check_outputs,
     coerce_color,
     expand_inputs,
     load_image,
-    plan_outputs,
     require,
     run_batch,
     save_image,
@@ -85,6 +85,15 @@ def halftone_image(
     thickness = min_thickness + (max_thickness - min_thickness) * values
     coverage = np.clip(thickness / 2 - nearest + 0.5, 0.0, 1.0)
     return Image.fromarray(np.clip(bg + (fg - bg) * coverage, 0, 255).astype(np.uint8))
+
+
+def plate_names(mode: str, colors: Sequence[ColorValue], num: int) -> list[str]:
+    """Names of the plates ``separations`` will produce, in order."""
+    if mode == "sep":
+        return ["sep_{:02x}{:02x}{:02x}".format(*coerce_color(c)[:3]) for c in colors]
+    if mode == "dom":
+        return [f"dom{rank}" for rank in range(1, num + 1)]
+    return {"rgb": ["red", "green", "blue"], "cmyk": ["cyan", "magenta", "yellow", "key"]}.get(mode, [])
 
 
 def _densities(
@@ -215,21 +224,18 @@ def colsep(
     """Write colour separations as ``<stem>_<plate>.<ext>`` next to the input or into ``--output``."""
     targets = colors.split(",") if isinstance(colors, str) else [colors] if isinstance(colors, int) else list(colors)
     targets = [c for c in targets if c != ""]
+    sources = expand_inputs(inputs)
+    names = []
+    for source in sources:
+        keeps_alpha = source.suffix.lower() in ALPHA_SUFFIXES
+        ext = source.suffix if keeps_alpha or not (alpha or alphaneg) else ".png"
+        folder = Path(str(output) if output else source.parent)
+        names += [folder / f"{source.stem}_{plate}{ext}" for plate in plate_names(mode, targets, num)]
+    remaining = iter(check_outputs(names, overwrite=overwrite))
     written: list[str] = []
-    for source in expand_inputs(inputs):
+    for source in sources:
         plates = separations(
             load_image(source), mode, colors=targets, num=num, gray=gray, alpha=alpha, alphaneg=alphaneg
         )
-        keeps_alpha = source.suffix.lower() in ALPHA_SUFFIXES
-        ext = source.suffix if keeps_alpha or not (alpha or alphaneg) else ".png"
-        paths = plan_outputs(
-            [Path(f"{source.stem}_{name}") for name in plates],
-            output or source.parent,
-            "",
-            ext=ext,
-            overwrite=overwrite,
-        )
-        written += [
-            str(save_image(p, path, overwrite=overwrite)) for p, path in zip(plates.values(), paths, strict=True)
-        ]
+        written += [str(save_image(plate, next(remaining), overwrite=overwrite)) for plate in plates.values()]
     return written

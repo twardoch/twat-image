@@ -2417,10 +2417,16 @@ scale = [
     { name = "wand" },
 ]
 test = [
+    { name = "opencv-python-headless" },
+    { name = "psd-tools" },
+    { name = "pyoxipng" },
     { name = "pytest" },
     { name = "pytest-benchmark" },
     { name = "pytest-cov" },
     { name = "pytest-xdist" },
+    { name = "scikit-image" },
+    { name = "scipy" },
+    { name = "wand" },
 ]
 
 [package.metadata]
@@ -2433,10 +2439,12 @@ requires-dist = [
     { name = "numpy" },
     { name = "opencv-python-headless", marker = "extra == 'all'" },
     { name = "opencv-python-headless", marker = "extra == 'scale'" },
+    { name = "opencv-python-headless", marker = "extra == 'test'" },
     { name = "pillow" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4.1.0" },
     { name = "psd-tools", marker = "extra == 'all'", specifier = ">=1.28" },
     { name = "psd-tools", marker = "extra == 'psd'", specifier = ">=1.28" },
+    { name = "psd-tools", marker = "extra == 'test'", specifier = ">=1.28" },
     { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin' and extra == 'all'" },
     { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin' and extra == 'macos'" },
     { name = "pyobjc-framework-quartz", marker = "sys_platform == 'darwin' and extra == 'all'" },
@@ -2445,6 +2453,7 @@ requires-dist = [
     { name = "pyobjc-framework-vision", marker = "sys_platform == 'darwin' and extra == 'macos'" },
     { name = "pyoxipng", marker = "extra == 'all'" },
     { name = "pyoxipng", marker = "extra == 'optimize'" },
+    { name = "pyoxipng", marker = "extra == 'test'" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8.3.4" },
     { name = "pytest-benchmark", marker = "extra == 'test'", specifier = ">=5.1.0" },
     { name = "pytest-cov", marker = "extra == 'test'", specifier = ">=6.0.0" },
@@ -2452,12 +2461,15 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.9.6" },
     { name = "scikit-image", marker = "extra == 'all'" },
     { name = "scikit-image", marker = "extra == 'color'" },
+    { name = "scikit-image", marker = "extra == 'test'" },
     { name = "scipy", marker = "extra == 'all'" },
     { name = "scipy", marker = "extra == 'color'" },
+    { name = "scipy", marker = "extra == 'test'" },
     { name = "twat-genai", marker = "extra == 'all'" },
     { name = "twat-genai", marker = "extra == 'genai'" },
     { name = "wand", marker = "extra == 'all'" },
     { name = "wand", marker = "extra == 'scale'" },
+    { name = "wand", marker = "extra == 'test'" },
 ]
 provides-extras = ["all", "color", "dev", "docs", "genai", "macos", "optimize", "psd", "scale", "test"]
 
