@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
-import uuid
 from collections import defaultdict
 from collections.abc import Sequence
-from contextlib import ExitStack
+from contextlib import suppress
 from pathlib import Path
 
 import numpy as np
@@ -68,41 +68,48 @@ def _occupied(target: Path, moves: dict[Path, Path]) -> bool:
     )
 
 
-def _restore(source: Path, target: Path) -> None:
-    """Reverse a move without replacing a new arrival at the old name."""
-    if not os.path.lexists(target):
-        return
-    if not os.path.lexists(source):
-        os.link(target, source, follow_symlinks=False)
-    if os.path.samestat(source.lstat(), target.lstat()):
-        target.unlink()
+def _rollback(steps: list[tuple[Path, Path, Path]]) -> None:
+    """Undo placements before staging, leaving any new arrivals untouched."""
+    blocked: set[Path] = set()
+    for original, previous, current in reversed(steps):
+        if original in blocked or not os.path.lexists(current):
+            continue
+        try:
+            if os.path.lexists(previous):
+                raise FileExistsError(previous)
+            os.rename(current, previous)
+        except (OSError, KeyboardInterrupt) as exc:
+            if not os.path.lexists(current) and os.path.lexists(previous):
+                continue  # The undo succeeded just before the interrupt.
+            blocked.add(original)
+            print(f"Could not restore {original} from {current}: {exc}", file=sys.stderr)
 
 
 def _apply_moves(moves: dict[Path, Path]) -> None:
-    """Stage atomically, then place exclusively. Undo placements before restoring original names."""
-    # Both placement and rollback need exclusive hard links. Check before moving any originals.
-    for folder in {src.parent for src in moves}:
-        with tempfile.TemporaryDirectory(dir=folder) as probe:
-            Path(probe, "a").touch()
-            os.link(Path(probe, "a"), Path(probe, "b"))
-    staged = {src: src.with_name(f".twat-{uuid.uuid4().hex}.tmp") for src in moves}
-    with ExitStack() as rollback:
-        for source, temp in staged.items():
-            rollback.callback(_restore, source, temp)
-            os.rename(source, temp)
+    """Keep the original filename in a unique directory so even full-length names fit."""
+    staged: dict[Path, Path] = {}
+    steps: list[tuple[Path, Path, Path]] = []
+
+    def move(original: Path, source: Path, target: Path) -> None:
+        if os.path.lexists(target):
+            raise FileExistsError(target)
+        # An interrupt can arrive immediately after the syscall succeeds.
+        steps.append((original, source, target))
+        os.rename(source, target)
+
+    try:
+        for source in moves:
+            staged[source] = Path(tempfile.mkdtemp(prefix=".twat-", dir=source.parent)) / source.name
+            move(source, source, staged[source])
         for source, target in moves.items():
-            temp = staged[source]
-            try:
-                os.link(temp, target, follow_symlinks=False)
-                rollback.callback(_restore, temp, target)
-            except FileExistsError:
-                raise
-            except BaseException:
-                # The link syscall can succeed just before Python delivers an interrupt.
-                _restore(temp, target)
-                raise
-            temp.unlink()
-        rollback.pop_all()
+            move(source, staged[source], target)
+    except BaseException:
+        _rollback(steps)
+        raise
+    finally:
+        for temp in staged.values():
+            with suppress(OSError):
+                temp.parent.rmdir()  # Never remove a stranded original.
 
 
 def _rename(mapping: list[tuple[Path, Path]], *, apply: bool, recursive: bool = False) -> list[str]:

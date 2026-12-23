@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterator, Sequence
+import sys
+from collections.abc import Callable, Collection, Iterator, Sequence
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
@@ -54,17 +55,25 @@ def relative_parent(source: Path, roots: Inputs) -> Path:
     return Path()
 
 
-def _folder_images(path: Path, *, recursive: bool, exclude: Path | None) -> Iterator[Path]:
+def folder_images(
+    path: Path, *, recursive: bool, suffixes: Collection[str] = IMAGE_SUFFIXES, exclude: Path | None = None
+) -> Iterator[Path]:
+    """Scan real folders only. Path.walk lists directory symlinks among the file names."""
+    if path.is_symlink():
+        print(f"skipped symbolic link: {path}", file=sys.stderr)
+        return
+    if recursive and exclude and path.samefile(exclude):
+        msg = "recursive output must differ from the input folder"
+        raise ValueError(msg)
     for parent, directories, names in path.walk():
         if recursive and exclude:
             directories[:] = [d for d in directories if not (parent / d).samefile(exclude)]
         for name in names:
             file = parent / name
-            if file.suffix.lower() not in IMAGE_SUFFIXES or not file.is_file():
-                continue
-            if exclude and file.is_symlink() and any(p.samefile(exclude) for p in file.resolve().parents):
-                continue
-            yield file
+            if file.is_symlink():
+                print(f"skipped symbolic link: {file}", file=sys.stderr)
+            elif file.suffix.lower() in suffixes and file.is_file():
+                yield file
         if not recursive:
             break
 
@@ -77,10 +86,7 @@ def expand_inputs(inputs: Inputs, *, recursive: bool = False, output: str | Path
     for item in inputs:
         path = Path(item).expanduser()
         if path.is_dir():
-            if recursive and exclude and path.samefile(exclude):
-                msg = "recursive output must differ from the input folder"
-                raise ValueError(msg)
-            paths += sorted(_folder_images(path, recursive=recursive, exclude=exclude))
+            paths += sorted(folder_images(path, recursive=recursive, exclude=exclude))
         elif path.is_file():
             paths.append(path)
         else:
@@ -156,12 +162,16 @@ def save_image(
         image.mode.startswith("I;16") and fmt != "PNG" and (fmt != "TIFF" or image.has_transparency_data)
     ):
         image = copy_metadata(image, to_8bit(image))
+    if fmt == "JPEG" and image.mode not in ("RGB", "L", "CMYK"):
+        rgba = image.convert("RGBA")
+        flat = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba).convert("RGB")
+        image = copy_metadata(image, flat)
+    if fmt == "WEBP" and Image.getmodebase(image.mode) == "L":
+        # Pillow encodes grayscale WebP as RGB or RGBA.
+        options.setdefault("icc_profile", None)
     for key in ("icc_profile", "dpi"):
         if key in image.info:
             options.setdefault(key, image.info[key])
-    if fmt == "JPEG" and image.mode not in ("RGB", "L", "CMYK"):
-        rgba = image.convert("RGBA")
-        image = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba).convert("RGB")
     if fmt == "JPEG":
         options.setdefault("quality", JPEG_QUALITY)
     with atomic_output(target, inputs=inputs, overwrite=overwrite) as temp:
@@ -169,19 +179,17 @@ def save_image(
     return target
 
 
-def plan_outputs(
+def output_names(
     sources: Sequence[Path],
     output: str | Path | None,
     tag: str,
     *,
     ext: str | None = None,
-    overwrite: bool = False,
     joiner: str = "-",
-    protect: Sequence[str | Path] = (),
     roots: Inputs = (),
     alpha: bool = False,
-) -> list[Path]:
-    """Name one output per input and fail before writing anything if any is unusable.
+) -> tuple[list[Path], Path | None]:
+    """Return primary names and their output folder for a single combined preflight.
 
     ``output`` may be a file (single input only) or a folder; without it the result
     goes next to the input as ``<stem>-<tag>.<ext>``.
@@ -198,21 +206,37 @@ def plan_outputs(
         outputs = [target / relative_parent(src, roots) / f"{src.stem}{ext or src.suffix}" for src in sources]
     else:
         outputs = [src.with_name(f"{src.stem}{joiner}{tag}{ext or src.suffix}") for src in sources]
-    return check_outputs(outputs, [*sources, *protect], overwrite=overwrite, root=target)
+    return outputs, target
+
+
+def plan_outputs(
+    sources: Sequence[Path],
+    output: str | Path | None,
+    tag: str,
+    *,
+    ext: str | None = None,
+    overwrite: bool = False,
+    joiner: str = "-",
+    protect: Inputs = (),
+    roots: Inputs = (),
+    alpha: bool = False,
+) -> list[Path]:
+    """Name and check one output per input before writing anything."""
+    outputs, root = output_names(sources, output, tag, ext=ext, joiner=joiner, roots=roots, alpha=alpha)
+    return check_outputs(outputs, [*sources, *protect], overwrite=overwrite, root=root)
 
 
 def check_outputs(
-    outputs: list[Path], sources: Inputs, *, overwrite: bool = False, root: str | Path | None = None
+    outputs: list[Path],
+    sources: Inputs,
+    *,
+    overwrite: bool = False,
+    root: str | Path | None = None,
+    inplace: bool = False,
 ) -> list[Path]:
     """Fail before writing anything if two results share a name or a file is in the way."""
     planned = [p.resolve() for p in outputs]
     folder = Path(root).expanduser().resolve() if root is not None else None
-    for path, target in zip(outputs, planned, strict=True):
-        parent = path.parent.resolve()
-        boundary = folder or parent
-        if not parent.is_relative_to(boundary) or not target.parent.is_relative_to(boundary):
-            msg = f"destination outside output folder: {path}"
-            raise ValueError(msg)
     names = {str(p).casefold() for p in planned}
     if len(names) != len(outputs):
         msg = "several inputs map to the same output name"
@@ -220,8 +244,24 @@ def check_outputs(
     if any(str(parent).casefold() in names for p in planned for parent in p.parents):
         msg = "a planned output file is also an output folder"
         raise ValueError(msg)
-    for path in outputs:
-        check_output(path, sources, overwrite=overwrite)
+    seen: set[tuple[int, int]] = set()
+    for path, target in zip(outputs, planned, strict=True):
+        if inplace and path in sources:
+            check_output(path, [src for src in sources if src != path], overwrite=True)
+        else:
+            parent = path.parent.resolve()
+            boundary = folder or parent
+            if not parent.is_relative_to(boundary) or not target.parent.is_relative_to(boundary):
+                msg = f"destination outside output folder: {path}"
+                raise ValueError(msg)
+            check_output(path, sources, overwrite=overwrite)
+        if target.exists():
+            info = target.stat()
+            identity = (info.st_dev, info.st_ino)
+            if identity in seen:
+                msg = f"several results map to the same output file: {path}"
+                raise ValueError(msg)
+            seen.add(identity)
         for parent in path.parents:
             if os.path.lexists(parent):
                 if not parent.is_dir():
@@ -272,7 +312,7 @@ def write_bytes(
 ) -> Path:
     """Publish pre-encoded image bytes using the same rules as save_image."""
     with atomic_output(path, inputs=inputs, overwrite=overwrite) as temp:
-        if mode is not None and temp.stat().st_mode & 0o077 & ~mode:
+        if mode is not None and temp.stat().st_mode & 0o777 & ~mode:
             msg = "JPEG permissions would be wider than the original. Use a stricter umask."
             raise PermissionError(msg)
         temp.write_bytes(data)

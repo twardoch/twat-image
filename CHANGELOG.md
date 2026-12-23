@@ -51,14 +51,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `upload` extra and the `twat-fs` requirement of `all`.
 
 ### Fixed
+- Folder scans report and skip symbolic links, including in `psd-layers`. Direct file links remain usable.
+- Each batch checks all output names together, including refined deltas and optional JPEGs. Two outputs
+  cannot refer to the same file even with `--overwrite`.
+- Failed optional encoders leave other candidates available. Noisy full-chroma JPEGs get a larger buffer.
+  In-place JPEG creation checks owner, group and other permission bits.
+- Keyed grayscale TIFF output retains the gray ICC profile. RGB conversions omit incompatible gray profiles.
 - The benchmark tests now have their `pytest-benchmark` fixture.
 - `convert` and `gray2alpha` no longer overwrite existing files silently.
 - Boolean options take `true` or `false` only, so `--apply=false` and `--overwrite=false` mean false.
 - An output that is one of the inputs (path, symlink or hard link) is refused, even with `--overwrite`.
 - `dedup` never deletes a second name of the file it keeps.
 - Each hash group can contain several duplicate sets. `dedup` compares aspect, gamma, ICC and pixels including alpha.
-  Unsupported samples leave the batch intact. Renames use a single move to a short sibling name, protect
-  reference files and roll back on exceptions and interrupts.
+  Unsupported samples leave the batch intact. Renames protect reference files and use only `os.rename`
+  for staging, placement and rollback. Failed restores report the original and recovery paths.
 - Shared writers respect replacement permissions and the creation mask. Recursive batches reject parents
   outside the selected output tree before writing. Optimisation checks all destinations and keeps originals
   on ties. Lossless output must match decoded pixels. Lossy PNGs and full-chroma JPEGs must preserve alpha
@@ -75,6 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Both optional AI adapters name `twat-image[genai]` when unavailable. The CLI safety test blocks external
   optimizers. CI checks source types and the suite exercises centred recanvas through the host launcher.
 - Offline Hatch and a separate wheel-only host run each passed 448 tests. Ruff and source mypy passed.
+- After the file safety and encoder fixes, offline pytest in the existing Hatch environment passed
+  469 tests. Ruff lint, formatting and source mypy passed.
 
 ## [Unreleased]
 

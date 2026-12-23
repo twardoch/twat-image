@@ -4,10 +4,11 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageFile, JpegImagePlugin
 
 from twat_image import optimize
 
@@ -71,6 +72,53 @@ def test_optimize_when_jpeg_but_transparent_then_stays_png(tmp_path: Path) -> No
     Image.new("RGBA", (16, 16), (1, 2, 3, 4)).save(tmp_path / "a.png")
     optimize.optimize(tmp_path / "a.png", jpeg=True)
     assert (tmp_path / "a-opt.png").exists() and not (tmp_path / "a-opt.jpg").exists()
+
+
+def test_optimize_when_noisy_then_full_chroma_jpeg(tmp_path: Path) -> None:
+    source = tmp_path / "noise.png"
+    pixels = np.random.default_rng(42).integers(0, 256, (256, 256, 3), dtype=np.uint8)
+    Image.fromarray(pixels).save(source)
+    previous = ImageFile.MAXBLOCK
+    optimize.optimize(source, jpeg=True)
+    assert ImageFile.MAXBLOCK == previous, "Pillow settings must be restored"
+    with Image.open(tmp_path / "noise-opt.jpg") as result:
+        assert result.size == (256, 256) and JpegImagePlugin.get_sampling(result) == 0
+
+
+def test_optimize_when_gray_becomes_rgb_then_omit_gray_profile(tmp_path: Path) -> None:
+    source = tmp_path / "gray.png"
+    pixels = np.random.default_rng(42).integers(0, 256, (128, 128), dtype=np.uint8)
+    Image.fromarray(pixels).save(source, icc_profile=b"gray profile", dpi=(144, 144))
+    optimize.optimize(source, jpeg=True, strip=False)
+    with Image.open(tmp_path / "gray-opt.jpg") as result:
+        assert result.info["dpi"] == (144, 144)
+        assert not result.info.get("icc_profile")
+
+
+@pytest.mark.parametrize("tool", ["jpeg", "oxipng", "optipng", "pngcrush", "pngquant"])
+def test_optimize_when_encoder_fails_then_report_and_keep_other_candidates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tool: str
+) -> None:
+    def fail(*args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        if tool == "pngquant":
+            return subprocess.CompletedProcess(["pngquant"], 1)
+        msg = "encoder unavailable"
+        if tool == "jpeg":
+            raise OverflowError(msg)
+        raise OSError(msg)
+
+    if tool == "jpeg":
+        monkeypatch.setattr(optimize, "_jpeg_bytes", fail)
+    elif tool == "oxipng":
+        monkeypatch.setattr(optimize, "_oxipng", lambda: SimpleNamespace(optimize_from_memory=fail))
+    else:
+        monkeypatch.setattr(shutil, "which", lambda name: name if name == tool else None)
+        monkeypatch.setattr(subprocess, "run", fail)
+    source = _noise(tmp_path / "a.png") if tool == "oxipng" else _bloated(tmp_path / "a.png")
+    [line] = optimize.optimize(source, jpeg=True)
+    assert ("jpeg" if tool == "oxipng" else "oxipng") in line, "another encoder should still win"
+    error = capsys.readouterr().err.lower()
+    assert tool in error and ("1" if tool == "pngquant" else "encoder unavailable") in error
 
 
 def test_optimize_when_pngquant_present_then_used_with_quality(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -150,7 +198,7 @@ def test_optimize_when_two_sources_share_jpeg_then_refuse(tmp_path: Path, monkey
 @pytest.mark.parametrize("invalid", ["garbage", "truncated", "missing_crc", "size", "format", "colour", "alpha", "tie"])
 @pytest.mark.parametrize("tool", ["optipng", "pngquant"])
 def test_optimize_when_bad_candidate_then_keep_original(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, invalid: str, tool: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], invalid: str, tool: str
 ) -> None:
     source = _bloated(tmp_path / "a.png")
     before = source.read_bytes()
@@ -178,6 +226,8 @@ def test_optimize_when_bad_candidate_then_keep_original(
     [line] = optimize.optimize(source, inplace=True, lossy=tool == "pngquant")
     assert source.read_bytes() == before and source.stat().st_ino == inode
     assert "unchanged" in line
+    if invalid != "tie":
+        assert tool in capsys.readouterr().err, "report which tool produced an invalid candidate"
 
 
 def test_optimize_when_convert_then_limit_width_and_keep_sources(tmp_path: Path) -> None:
@@ -273,9 +323,10 @@ def test_optimize_when_file_would_be_output_parent_then_nothing_written(tmp_path
     assert not output.exists()
 
 
-def test_inplace_jpeg_when_private_then_permissions_cannot_widen(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mode", [0o600, 0o444])
+def test_inplace_jpeg_when_private_then_permissions_cannot_widen(tmp_path: Path, mode: int) -> None:
     source = _noise(tmp_path / "a.png")
-    source.chmod(0o600)
+    source.chmod(mode)
     previous = os.umask(0o022)
     try:
         with pytest.raises(PermissionError, match="permissions"):

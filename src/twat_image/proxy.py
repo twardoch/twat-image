@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from twat_image.files import check_outputs, load_image, plan_outputs, run_batch, save_image
+from twat_image.files import check_outputs, load_image, output_names, plan_outputs, run_batch, save_image
 from twat_image.pixels import copy_metadata, to_8bit
 
 # a delta image stores "no change" as 127
@@ -136,12 +136,9 @@ def proxy_delta(
 ) -> list[str]:
     """Write the change and optional residual. Give the split width or height to verify proxy size."""
     sources = [original, processed]
-    [target] = plan_outputs(
-        [Path(original)], output, "delta", ext="png", overwrite=overwrite, joiner="_", protect=[processed]
-    )
+    [target], root = output_names([Path(original)], output, "delta", ext="png", joiner="_")
     residual = target.with_name(f"{target.stem}_refined.png")
-    if refine:
-        check_outputs([residual], sources, overwrite=overwrite)
+    check_outputs([target, residual] if refine else [target], sources, overwrite=overwrite, root=root)
     full, edited = load_image(original), load_image(processed)
     if width is not None or height is not None:
         expected = proxy_size(full.size, width, height)

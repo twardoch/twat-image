@@ -77,6 +77,16 @@ def test_psd_build_when_output_exists_then_refuses(tmp_path: Path) -> None:
         psd.psd_build(base, output=tmp_path / "a.psd")
 
 
+def test_psd_layers_when_scanning_then_skip_links(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    base = _png(tmp_path / "base.png", (2, 2), "red")
+    source, link = tmp_path / "a.psd", tmp_path / "alias.psd"
+    psd.psd_build(str(base), output=source)
+    link.symlink_to(source)
+    assert psd.psd_layers(str(tmp_path), recursive=True) == [f"{source}: base"]
+    assert "skipped" in capsys.readouterr().err
+    assert psd.psd_layers(str(link)) == [f"{link}: base"]
+
+
 def test_psd_when_extra_missing_then_names_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "psd_tools", None)
     with pytest.raises(ImportError, match=r"twat-image\[psd\]"):

@@ -115,6 +115,17 @@ def test_secondary_inputs_are_protected_too(tmp_path: Path) -> None:
     assert b.read_bytes() == before
 
 
+@pytest.mark.parametrize("kind", ["symlink", "hard link"])
+def test_proxy_delta_when_refined_aliases_delta_then_neither_written(kind: str, tmp_path: Path) -> None:
+    original, edited = _png(tmp_path / "a.png", "black"), _png(tmp_path / "b.png", "#404040")
+    delta, refined = _png(tmp_path / "d.png"), tmp_path / "d_refined.png"
+    ALIASES[kind](delta, refined)
+    before = delta.read_bytes()
+    with pytest.raises(ValueError, match="same output"):
+        proxy.proxy_delta(str(original), str(edited), output=delta, refine=True, overwrite=True)
+    assert delta.read_bytes() == before and refined.samefile(delta)
+
+
 def test_psd_build_when_output_is_a_layer_then_refused(tmp_path: Path) -> None:
     _png(tmp_path / "a.png")
     os.link(tmp_path / "a.png", tmp_path / "layer.psd")

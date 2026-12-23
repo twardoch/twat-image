@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image
 from twat.common.files import atomic_output, check_output
 
-from twat_image.files import expand_inputs, load_image, require
+from twat_image.files import expand_inputs, folder_images, load_image, require
 from twat_image.pixels import to_8bit
 
 LayerSpec = str | Sequence[object]
@@ -87,8 +87,7 @@ def psd_layers(*inputs: str, contains: str = "", recursive: bool = False) -> lis
     for item in inputs:
         path = Path(item).expanduser()
         if path.is_dir():
-            found = path.rglob("*") if recursive else path.iterdir()
-            files += sorted(p for p in found if p.is_file() and p.suffix.lower() in PSD_SUFFIXES)
+            files += sorted(folder_images(path, recursive=recursive, suffixes=PSD_SUFFIXES))
         else:
             files.append(path)
     wanted = contains.lower()

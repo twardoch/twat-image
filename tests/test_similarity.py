@@ -204,7 +204,8 @@ def test_sort_when_editor_saves_then_both_survive(tmp_path: Path, monkeypatch: p
 
     def save(src: Path, dst: Path) -> None:
         rename(src, dst)
-        _solid(src, 200)
+        if src == source:
+            _solid(src, 200)
 
     monkeypatch.setattr(os, "rename", save)
     similarity.sort(tmp_path, apply=True)
@@ -223,28 +224,24 @@ def test_sort_when_oriented_then_dimensions_and_hash_upright(tmp_path: Path) -> 
     assert all("8x4" in line for line in similarity.sort(tmp_path))
 
 
-@pytest.mark.parametrize("fail_at", [2, 3])
+@pytest.mark.parametrize("fail_at", range(1, 7))
 @pytest.mark.parametrize("failure", [OSError, KeyboardInterrupt])
-@pytest.mark.parametrize("operation", ["rename", "link", "unlink"])
 def test_rename_when_cycle_interrupted_then_restores_originals(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: type[BaseException], fail_at: int, operation: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: type[BaseException], fail_at: int
 ) -> None:
     paths = [_solid(tmp_path / f"{n}.png", n) for n in range(3)]
     before = {path: path.read_bytes() for path in paths}
-    owner = Path if operation == "unlink" else os
-    original = getattr(owner, operation)
-    calls = -1 if operation == "link" else 0  # exclude the link support check
+    rename = os.rename
+    calls = 0
 
-    def interrupt(*args: Path, **options: bool) -> None:
+    def interrupt(src: Path, dst: Path) -> None:
         nonlocal calls
         calls += 1
-        if calls == fail_at and operation == "unlink":
-            raise failure
-        original(*args, **options)
+        rename(src, dst)
         if calls == fail_at:
             raise failure
 
-    monkeypatch.setattr(owner, operation, interrupt)
+    monkeypatch.setattr(os, "rename", interrupt)
     with pytest.raises(failure):
         similarity._rename(list(zip(paths, [*paths[1:], paths[0]], strict=True)), apply=True)
     assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
@@ -269,25 +266,69 @@ def test_rename_when_case_alias_of_bystander_hard_link_then_skip(tmp_path: Path)
     assert bystander.samefile(source)
 
 
-@pytest.mark.parametrize("unsupported", [False, True])
-def test_rename_when_placement_fails_then_restore_source(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, unsupported: bool
+def test_sort_when_links_unsupported_then_renames(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _solid(tmp_path / "source.png", 50)
+    monkeypatch.delattr(os, "link")
+    similarity.sort(tmp_path, apply=True)
+    assert _level(tmp_path / "1--source-16x16.png") == 50
+
+
+def test_rename_when_placement_blocked_then_restore_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _solid(tmp_path / "source.png", 50)
+    target = tmp_path / "target.png"
+    rename = os.rename
+
+    def create_bystander(src: Path, dst: Path) -> None:
+        rename(src, dst)
+        if src == source:
+            target.write_bytes(b"bystander")
+
+    monkeypatch.setattr(os, "rename", create_bystander)
+    with pytest.raises(FileExistsError):
+        similarity._rename([(source, target)], apply=True)
+    assert _level(source) == 50
+    assert target.read_bytes() == b"bystander"
+
+
+def test_rename_when_restore_blocked_then_reports_recovery_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = _solid(tmp_path / "first.png", 10)
+    last = _solid(tmp_path / ("x" * 251 + ".png"), 50)
+    rename = os.rename
+    staged: list[Path] = []
+
+    def interrupt(src: Path, dst: Path) -> None:
+        rename(src, dst)
+        if src == last:
+            staged.append(dst)
+            last.write_bytes(b"bystander")
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, "rename", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        similarity._rename([(first, last), (last, first)], apply=True)
+    error = capsys.readouterr().err
+    assert str(last) in error and str(staged[0]) in error
+    assert last.name in staged[0].name and _level(staged[0]) == 50
+    assert last.read_bytes() == b"bystander" and _level(first) == 10
+
+
+def test_rename_when_undo_interrupted_after_move_then_finish_restoring(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source = _solid(tmp_path / "source.png", 50)
     target = tmp_path / "target.png"
-    link = os.link
+    rename = os.rename
 
-    def create_bystander(src: Path, dst: Path, **options: bool) -> None:
-        if unsupported:
-            assert source.exists(), "check link support before staging"
-            raise OSError
+    def interrupt(src: Path, dst: Path) -> None:
+        rename(src, dst)
         if dst == target:
-            assert src.parent == source.parent and src != source
-            target.write_bytes(b"bystander")
-        link(src, dst, **options)
+            raise OSError
+        if src == target:
+            raise KeyboardInterrupt
 
-    monkeypatch.setattr(os, "link", create_bystander)
-    with pytest.raises(OSError if unsupported else FileExistsError):
+    monkeypatch.setattr(os, "rename", interrupt)
+    with pytest.raises(OSError):
         similarity._rename([(source, target)], apply=True)
-    assert _level(source) == 50
-    assert not target.exists() if unsupported else target.read_bytes() == b"bystander"
+    assert list(tmp_path.iterdir()) == [source] and _level(source) == 50

@@ -39,19 +39,23 @@ Batch verbs take files or folders. Without `--output` the result goes next to ea
 you pass `--overwrite`. `dedup`, `sort` and `rename-match` change nothing until you pass `--apply`. An input is never used as an output, even with `--overwrite`
 (`optimize --inplace` is the one way to rewrite originals).
 
-Folder scans are shallow. Pass `--recursive` to include subfolders. An output folder keeps the relative
-paths and is excluded from discovery. Animated and multi-page inputs stop the batch before any output is written.
+Folder scans are shallow. Pass `--recursive` to include subfolders. Scans skip symbolic links to files
+and folders and report them on stderr. You can name a file link directly. With `optimize --inplace`,
+rewriting a PNG through that link changes its target. An output folder keeps the relative paths and
+is excluded from discovery. Animated and multi-page inputs stop the batch before any output is written.
 For alpha output choose PNG, WebP or TIFF. `gray2alpha` always writes PNG.
 
 `dedup` keeps the largest file by byte count. A hash match only starts a comparison. The aspect ratio,
 gamma and ICC profile must match, and each decoded RGBA channel must agree within one level at the kept size.
 Uncertain matches stay on disk. Review the dry run before using `--apply`.
-`sort` and `rename-match` check for hard-link support before moving any files.
+`sort` and `rename-match` stage each file under its original name in a temporary folder beside it.
+If a move fails, they undo moves in reverse order and report both paths for any file they cannot restore.
 
 `optimize --convert` writes separate PNG copies of non-PNG inputs, limiting their width to 1024 pixels
 unless you set `--max-width`. It cannot be combined with `--inplace` or `--jpeg`. With `--jpeg --inplace`,
 a smaller opaque JPEG replaces the original PNG and the PNG is deleted. The command checks all potential
-JPEG names for collisions before writing. Lossy output must stay within one alpha level per pixel
+JPEG names for collisions before writing. If an optional encoder fails, the command reports the failure
+on stderr and compares the remaining candidates. Lossy output must stay within one alpha level per pixel
 and a mean absolute RGB error of 32 on the 0–255 scale. In-place conversion refuses to create a JPEG
 with broader permissions than the PNG. Use a stricter umask if needed.
 

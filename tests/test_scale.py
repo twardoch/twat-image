@@ -116,7 +116,7 @@ def test_scale_when_16bit_transparent_then_never_clips_samples(tmp_path: Path) -
     source = tmp_path / "key.png"
     ramp = Image.new("I;16", (2, 1))
     ramp.putdata([256, 32768])
-    ramp.save(source, transparency=256)
+    ramp.save(source, transparency=256, icc_profile=b"gray profile")
     [written] = scale.scale(str(source), width=2)
     with Image.open(written) as result:
         assert result.mode == "I;16" and result.info["transparency"] == 256
@@ -126,3 +126,14 @@ def test_scale_when_16bit_transparent_then_never_clips_samples(tmp_path: Path) -
     [tiff] = scale.scale(str(source), width=2, output=tmp_path / "key.tif")
     with Image.open(tiff) as result:
         assert result.convert("RGBA").getchannel("A").tobytes() == bytes([0, 255])
+        assert result.info["icc_profile"] == b"gray profile"
+
+
+@pytest.mark.parametrize("ext", ["jpg", "webp"])
+def test_scale_when_keyed_gray_becomes_rgb_then_drop_gray_profile(tmp_path: Path, ext: str) -> None:
+    source = tmp_path / "key.png"
+    Image.new("I;16", (2, 1)).save(source, transparency=0, icc_profile=b"gray profile")
+    [written] = scale.scale(str(source), width=2, output=tmp_path / f"scaled.{ext}")
+    with Image.open(written) as result:
+        assert result.mode in ("RGB", "RGBA")
+        assert not result.info.get("icc_profile"), "a grayscale profile cannot describe RGB channels"

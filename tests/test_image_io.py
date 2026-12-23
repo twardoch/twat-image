@@ -157,6 +157,58 @@ def test_expand_inputs_when_output_is_file_or_ancestor_then_never_hides_input(tm
         assert files.expand_inputs([folder], output=output, recursive=True) == [source]
 
 
+@pytest.mark.parametrize("recursive", [False, True])
+def test_inplace_scan_skips_links_but_direct_file_link_works(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], *, recursive: bool
+) -> None:
+    tree = tmp_path / "tree"
+    folder = tree / "sub" if recursive else tree
+    folder.mkdir(parents=True)
+    master, local = tmp_path / "master.png", folder / "local.png"
+    for path in (master, local):
+        Image.new("RGB", (10, 10)).save(path)
+    before = master.read_bytes()
+    link, directory = folder / "link.png", folder / "directory"
+    link.symlink_to(master)
+    directory.symlink_to(tmp_path, target_is_directory=True)
+    with patch.object(optimize.shutil, "which", return_value=None):
+        optimize.optimize(tree, recursive=recursive, inplace=True, max_width=1)
+        assert master.read_bytes() == before and Image.open(local).width == 1
+        err = capsys.readouterr().err
+        assert all(any("skipped" in line and str(p) in line for line in err.splitlines()) for p in (link, directory))
+        optimize.optimize(link, inplace=True, max_width=2)
+    assert link.is_symlink() and Image.open(master).width == 2
+
+
+@pytest.mark.parametrize("recursive", [False, True])
+def test_expand_inputs_when_folder_argument_is_a_link_then_skip(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], *, recursive: bool
+) -> None:
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    Image.new("L", (1, 1)).save(folder / "image.png")
+    link = tmp_path / "alias"
+    link.symlink_to(folder, target_is_directory=True)
+    with pytest.raises(ValueError, match="no input images"):
+        files.expand_inputs([link], recursive=recursive, output=folder)
+    assert "skipped" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("inplace", [False, True])
+def test_optimize_when_jpeg_outputs_share_a_file_then_no_writes(tmp_path: Path, *, inplace: bool) -> None:
+    sources = [tmp_path / "a.png", tmp_path / "b.png"]
+    for path in sources:
+        Image.new("RGB", (4, 4)).save(path)
+    first = tmp_path / ("a.jpg" if inplace else "a-opt.png")
+    second = tmp_path / ("b.jpg" if inplace else "b-opt.jpg")
+    first.write_bytes(b"existing")
+    second.hardlink_to(first)
+    before = {p: p.read_bytes() for p in tmp_path.iterdir()}
+    with patch.object(optimize.shutil, "which", return_value=None), pytest.raises(ValueError, match="same output"):
+        optimize.optimize(*sources, jpeg=True, inplace=inplace, overwrite=True, max_width=1)
+    assert {p: p.read_bytes() for p in tmp_path.iterdir()} == before
+
+
 def test_writers_when_encoding_fails_then_clean_temp_and_keep_original(tmp_path: Path) -> None:
     target = tmp_path / "image.png"
     target.write_bytes(b"old")

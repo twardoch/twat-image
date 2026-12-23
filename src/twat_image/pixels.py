@@ -48,7 +48,11 @@ def copy_metadata(source: Image.Image, result: Image.Image) -> Image.Image:
         result.info["dpi"] = source.info["dpi"]
     profile = source.info.get("icc_profile")
     if profile:
-        if source.mode == result.mode or {source.mode, result.mode} <= {"RGB", "RGBA", "P"}:
+        if (
+            source.mode == result.mode
+            or {source.mode, result.mode} <= {"RGB", "RGBA", "P"}
+            or Image.getmodebase(source.mode) == Image.getmodebase(result.mode) == "L"
+        ):
             result.info["icc_profile"] = profile
         elif result.info.get("icc_profile") == profile:
             result.info.pop("icc_profile")

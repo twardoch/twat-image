@@ -7,16 +7,17 @@ import io
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
 
 import numpy as np
-from PIL import Image, ImageChops
-from twat.common.files import check_output
+from PIL import Image, ImageChops, ImageFile
 
-from twat_image.files import check_outputs, expand_inputs, load_image, plan_outputs, write_bytes
+from twat_image.files import check_outputs, expand_inputs, load_image, output_names, write_bytes
+from twat_image.pixels import copy_metadata
 from twat_image.scale import scale_image
 
 BINARIES = ("pngquant", "optipng", "pngcrush")
@@ -37,9 +38,13 @@ def _oxipng() -> ModuleType | None:
 def _run(command: list[str], result: Path) -> bool:
     try:
         done = subprocess.run(command, capture_output=True, timeout=TOOL_TIMEOUT, check=False)
-    except subprocess.TimeoutExpired:
-        return False
-    return done.returncode == 0 and result.is_file() and result.stat().st_size > 0
+        if done.returncode == 0 and result.is_file() and result.stat().st_size > 0:
+            return True
+        reason = f"exit status {done.returncode}" if done.returncode else "empty or missing output"
+    except (OSError, subprocess.SubprocessError) as exc:
+        reason = str(exc)
+    print(f"Skipping {command[0]}: {reason}", file=sys.stderr)
+    return False
 
 
 def _acceptable_loss(rgba: Image.Image, candidate: Image.Image) -> bool:
@@ -87,11 +92,12 @@ def _candidates(
     if lossy and tools["pngquant"]:
         quant = work / "quant.png"
         command = [tools["pngquant"], "--force", "--speed", "1", "--quality", quality, "--output", str(quant)]
-        if _run([*command, *(["--strip"] if strip else []), "--", str(source)], quant) and _valid_png(
-            quant, expected, lossy=True
-        ):
-            found["pngquant"] = base = quant
-            prefix = "pngquant+"
+        if _run([*command, *(["--strip"] if strip else []), "--", str(source)], quant):
+            if _valid_png(quant, expected, lossy=True):
+                found["pngquant"] = base = quant
+                prefix = "pngquant+"
+            else:
+                print("Skipping pngquant: invalid PNG candidate", file=sys.stderr)
     if tools["optipng"]:
         out = work / "optipng.png"
         command = [tools["optipng"], "-quiet", *OPTIPNG_LEVELS[level], *(["-strip", "all"] if strip else [])]
@@ -104,8 +110,14 @@ def _candidates(
             found[f"{prefix}pngcrush"] = out
     if oxipng:
         out = work / "oxipng.png"
-        out.write_bytes(oxipng.optimize_from_memory(base.read_bytes(), level=level * 2))
-        found[f"{prefix}oxipng"] = out
+        data = base.read_bytes()
+        try:
+            encoded = oxipng.optimize_from_memory(data, level=level * 2)
+        except Exception as exc:
+            print(f"Skipping oxipng: {exc}", file=sys.stderr)
+        else:
+            out.write_bytes(encoded)
+            found[f"{prefix}oxipng"] = out
     return found
 
 
@@ -117,10 +129,15 @@ def _jpeg_bytes(image: Image.Image, quality: int, *, strip: bool) -> bytes | Non
     if rgba.getchannel("A").getextrema() != (255, 255):
         return None
     buffer = io.BytesIO()
-    metadata = {} if strip else {key: image.info[key] for key in ("dpi", "icc_profile") if key in image.info}
-    rgba.convert("RGB").save(
-        buffer, format="JPEG", quality=quality, subsampling=0, optimize=True, progressive=True, **metadata
-    )
+    rgb = copy_metadata(image, rgba.convert("RGB"))
+    metadata = {} if strip else {key: rgb.info[key] for key in ("dpi", "icc_profile") if key in rgb.info}
+    # Pillow's one-byte-per-pixel estimate can truncate noisy progressive 4:4:4 JPEGs.
+    previous = ImageFile.MAXBLOCK
+    try:
+        ImageFile.MAXBLOCK = max(previous, 4 * image.width * image.height)
+        rgb.save(buffer, format="JPEG", quality=quality, subsampling=0, optimize=True, progressive=True, **metadata)
+    finally:
+        ImageFile.MAXBLOCK = previous
     with Image.open(buffer, formats=["JPEG"]) as result:
         if result.size != image.size or not _acceptable_loss(rgba, result):
             return None
@@ -191,21 +208,20 @@ def optimize(
                 raise ValueError(msg)
     protected = {*sources, *(Path(p).expanduser() for p in inputs)}
     if inplace:
-        targets = sources
-        for source in sources:
-            check_output(source, protected - {source}, overwrite=True)
+        targets, root = sources, None
     else:
-        targets = plan_outputs(
-            sources, output, "opt", ext="png", roots=inputs if recursive else (), overwrite=overwrite
-        )
+        targets, root = output_names(sources, output, "opt", ext="png", roots=inputs if recursive else ())
         if any(path.suffix.lower() != ".png" for path in targets):
             msg = "optimize requires a PNG output name"
             raise ValueError(msg)
-    if jpeg:
-        alternatives = [p.with_suffix(".jpg") for p in targets]
-        root = Path(output).expanduser() if output else None
-        planned = alternatives if inplace else [*targets, *alternatives]
-        check_outputs(planned, sources, overwrite=overwrite, root=None if targets == [root] else root)
+    alternatives = [p.with_suffix(".jpg") for p in targets] if jpeg else []
+    check_outputs(
+        [*targets, *alternatives],
+        list(protected) if inplace else sources,
+        overwrite=overwrite,
+        root=root,
+        inplace=inplace,
+    )
 
     report = []
     for source, target in zip(sources, targets, strict=True):
@@ -218,10 +234,18 @@ def optimize(
             tool, best = action, start
             expected = load_image(found["pngquant"]) if "pngquant" in found else image
             for name, candidate in found.items():
-                if candidate.stat().st_size < best.stat().st_size and _valid_png(candidate, expected, lossy=False):
+                if candidate.stat().st_size >= best.stat().st_size:
+                    continue
+                if _valid_png(candidate, expected, lossy=False):
                     tool, best = name, candidate
+                else:
+                    print(f"Skipping {name}: invalid PNG candidate", file=sys.stderr)
             data, destination = best.read_bytes(), target
-            flat = _jpeg_bytes(image, jpeg_quality, strip=strip) if jpeg else None
+            try:
+                flat = _jpeg_bytes(image, jpeg_quality, strip=strip) if jpeg else None
+            except Exception as exc:
+                print(f"Skipping JPEG: {exc}", file=sys.stderr)
+                flat = None
             if flat and len(flat) < len(data):
                 tool, data, destination = "jpeg", flat, target.with_suffix(".jpg")
         before = source.stat()
