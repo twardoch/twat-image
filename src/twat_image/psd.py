@@ -98,7 +98,8 @@ def psd_layers(*inputs: str, contains: str = "", jpegs: bool = False, recursive:
     """List top-level layers of PSD/PSB files or folders, optionally only names with ``--contains``.
 
     With ``--jpegs`` folder scans also look for PSD data in files named .jpg or .jpeg.
-    Files that cannot be read are reported on stderr and the command exits with status 1.
+    A single unreadable file raises. Among several, bad files are reported on stderr, the rest
+    are listed and the command exits with status 1.
     """
     psd_tools = require("psd_tools", "psd")
     suffixes = PSD_SUFFIXES + JPEG_SUFFIXES if jpegs else PSD_SUFFIXES
@@ -117,6 +118,8 @@ def psd_layers(*inputs: str, contains: str = "", jpegs: bool = False, recursive:
                 continue
             names = [layer.name for layer in psd_tools.PSDImage.open(path)]
         except Exception as error:  # psd-tools raises many types for damaged files
+            if len(files) == 1:
+                raise
             print(f"cannot read layers: {path}: {error or type(error).__name__}", file=sys.stderr)
             scan_failed.set(True)
             continue

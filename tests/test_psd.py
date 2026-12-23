@@ -191,3 +191,11 @@ def test_psd_layers_when_real_jpeg_named_then_same_note_as_in_folder(
     result = capsys.readouterr()
     assert result.out.strip() == f"{layered}: base"
     assert result.err.strip() == f"no layers in JPEG file: {photo}"
+
+
+def test_psd_layers_when_only_file_is_missing_or_damaged_then_raise(tmp_path: Path) -> None:
+    damaged = tmp_path / "bad.psd"
+    damaged.write_bytes(b"8BPS junk")
+    for path in (damaged, tmp_path / "gone.psd"):
+        with pytest.raises(Exception, match=r".+"):
+            psd.psd_layers(str(path))
