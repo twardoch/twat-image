@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from twat_image.alpha import alpha_from_diff
+from twat_image.color import normalize_image
 from twat_image.geometry import crop_image, outcrop_image
 from twat_image.scale import scale_image
 
@@ -24,16 +25,6 @@ class ImageMetadata:
     mode: str
     format: str | None
     fingerprint: str
-
-
-def normalize_image(image: Image.Image, *, autocontrast: bool = True, equalize: bool = False) -> Image.Image:
-    """Return a contrast-normalized copy of an image."""
-    result = image.copy()
-    if autocontrast:
-        result = ImageOps.autocontrast(result)
-    if equalize:
-        result = ImageOps.equalize(result)
-    return result
 
 
 def convert_image(input_path: str | Path, output_path: str | Path, *, fmt: str | None = None) -> Path:

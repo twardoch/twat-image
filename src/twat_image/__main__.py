@@ -10,12 +10,12 @@ from PIL import Image
 
 from twat_image.__version__ import __version__
 from twat_image.alpha import flatten, gray, matte
+from twat_image.color import colormatch, normalize, repalette_files
 from twat_image.dpi import dpi
 from twat_image.geometry import border, crop, outcrop, quart, resize_canvas
 from twat_image.gray2alpha import gray2alpha
 from twat_image.operations import (
     convert_image,
-    normalize_image,
     read_image_metadata,
 )
 
@@ -38,12 +38,6 @@ def _info(path: str) -> dict:
         "format": meta.format,
         "fingerprint": meta.fingerprint,
     }
-
-
-def _normalize(input_path: str, output_path: str, *, equalize: bool = False) -> None:
-    """Auto-contrast (and optionally equalize) an image."""
-    with Image.open(Path(input_path)) as im:
-        normalize_image(im, equalize=equalize).save(output_path)
 
 
 def _convert(input_path: str, output_path: str, *, fmt: str | None = None) -> None:
@@ -86,7 +80,9 @@ COMMANDS: dict[str, object] = {
     "recanvas": resize_canvas,
     "border": border,
     "quart": quart,
-    "normalize": _normalize,
+    "normalize": normalize,
+    "repalette": repalette_files,
+    "colormatch": colormatch,
     "convert": _convert,
     "genai": GENAI_COMMANDS,
 }
@@ -163,9 +159,19 @@ def cmd_flatten() -> None:
     fire.Fire(flatten, name="twat-image-flatten")
 
 
+def cmd_repalette() -> None:
+    """Entry point for twat-image-repalette."""
+    fire.Fire(repalette_files, name="twat-image-repalette")
+
+
+def cmd_colormatch() -> None:
+    """Entry point for twat-image-colormatch."""
+    fire.Fire(colormatch, name="twat-image-colormatch")
+
+
 def cmd_normalize() -> None:
     """Entry point for twat-image-normalize."""
-    fire.Fire(_normalize, name="twat-image-normalize")
+    fire.Fire(normalize, name="twat-image-normalize")
 
 
 def cmd_convert() -> None:
