@@ -9,12 +9,11 @@ import fire
 from PIL import Image
 
 from twat_image.__version__ import __version__
+from twat_image.geometry import border, crop, outcrop, quart, resize_canvas
 from twat_image.gray2alpha import gray2alpha
 from twat_image.operations import (
     convert_image,
-    crop_image,
     normalize_image,
-    outcrop_image,
     read_image_metadata,
     scale_image,
 )
@@ -49,33 +48,6 @@ def _scale(
     """Resize an image by explicit dimensions or by a scale factor."""
     with Image.open(Path(input_path)) as im:
         scale_image(im, width=width, height=height, factor=factor).save(output_path)
-
-
-def _crop(
-    input_path: str,
-    output_path: str,
-    left: int,
-    top: int,
-    right: int,
-    bottom: int,
-) -> None:
-    """Crop an image using Pillow box coordinates (left, top, right, bottom)."""
-    with Image.open(Path(input_path)) as im:
-        crop_image(im, left, top, right, bottom).save(output_path)
-
-
-def _outcrop(
-    input_path: str,
-    output_path: str,
-    *,
-    left: int = 0,
-    top: int = 0,
-    right: int = 0,
-    bottom: int = 0,
-) -> None:
-    """Expand the canvas around an image with transparent or filled margins."""
-    with Image.open(Path(input_path)) as im:
-        outcrop_image(im, left=left, top=top, right=right, bottom=bottom).save(output_path)
 
 
 def _normalize(input_path: str, output_path: str, *, equalize: bool = False) -> None:
@@ -115,8 +87,11 @@ COMMANDS: dict[str, object] = {
     "gray2alpha": gray2alpha,
     "info": _info,
     "scale": _scale,
-    "crop": _crop,
-    "outcrop": _outcrop,
+    "crop": crop,
+    "outcrop": outcrop,
+    "recanvas": resize_canvas,
+    "border": border,
+    "quart": quart,
     "normalize": _normalize,
     "convert": _convert,
     "genai": GENAI_COMMANDS,
@@ -151,12 +126,27 @@ def cmd_scale() -> None:
 
 def cmd_crop() -> None:
     """Entry point for twat-image-crop."""
-    fire.Fire(_crop, name="twat-image-crop")
+    fire.Fire(crop, name="twat-image-crop")
 
 
 def cmd_outcrop() -> None:
     """Entry point for twat-image-outcrop."""
-    fire.Fire(_outcrop, name="twat-image-outcrop")
+    fire.Fire(outcrop, name="twat-image-outcrop")
+
+
+def cmd_recanvas() -> None:
+    """Entry point for twat-image-recanvas."""
+    fire.Fire(resize_canvas, name="twat-image-recanvas")
+
+
+def cmd_border() -> None:
+    """Entry point for twat-image-border."""
+    fire.Fire(border, name="twat-image-border")
+
+
+def cmd_quart() -> None:
+    """Entry point for twat-image-quart."""
+    fire.Fire(quart, name="twat-image-quart")
 
 
 def cmd_normalize() -> None:

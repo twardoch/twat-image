@@ -9,6 +9,8 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageOps
 
+from twat_image.geometry import crop_image, outcrop_image
+
 ResamplingFilter = Image.Resampling.LANCZOS
 
 
@@ -70,33 +72,6 @@ def scale_image(
     return image.resize((width, height), ResamplingFilter)
 
 
-def crop_image(image: Image.Image, left: int, top: int, right: int, bottom: int) -> Image.Image:
-    """Crop an image using Pillow box coordinates."""
-    if right <= left or bottom <= top:
-        msg = "crop box must have positive width and height"
-        raise ValueError(msg)
-    return image.crop((left, top, right, bottom))
-
-
-def outcrop_image(
-    image: Image.Image,
-    *,
-    left: int = 0,
-    top: int = 0,
-    right: int = 0,
-    bottom: int = 0,
-    fill: str | tuple[int, int, int] | tuple[int, int, int, int] = (0, 0, 0, 0),
-) -> Image.Image:
-    """Expand the canvas around an image."""
-    if min(left, top, right, bottom) < 0:
-        msg = "outcrop margins must be non-negative"
-        raise ValueError(msg)
-    mode = "RGBA" if image.mode == "RGBA" or (isinstance(fill, tuple) and len(fill) == 4) else image.mode
-    base = Image.new(mode, (image.width + left + right, image.height + top + bottom), fill)
-    base.paste(image.convert(mode), (left, top))
-    return base
-
-
 def convert_image(input_path: str | Path, output_path: str | Path, *, fmt: str | None = None) -> Path:
     """Convert an image file to another format using Pillow."""
     source = Path(input_path)
@@ -138,3 +113,17 @@ def find_duplicate_images(paths: list[str | Path]) -> dict[str, list[Path]]:
         metadata = read_image_metadata(path)
         groups[metadata.fingerprint].append(metadata.path)
     return {fingerprint: items for fingerprint, items in groups.items() if len(items) > 1}
+
+
+__all__ = [
+    "ImageMetadata",
+    "alpha_from_diff",
+    "convert_image",
+    "crop_image",
+    "find_duplicate_images",
+    "image_fingerprint",
+    "normalize_image",
+    "outcrop_image",
+    "read_image_metadata",
+    "scale_image",
+]
