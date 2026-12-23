@@ -1,64 +1,40 @@
 # this_file: pyproject.toml
-# this_project: image_alpha_utils
-# Build System Configuration
-# -------------------------
-# Specifies the build system and its requirements for packaging the project
-# Specifies the build backend and its requirements for building the package
 [build-system]
-requires = [
-  "hatchling>=1.27.0", # Core build backend for Hatch
-  "hatch-vcs>=0.4.0",  # Version Control System plugin for Hatch
+requires = ["hatchling>=1.27.0", "hatch-vcs>=0.4.0"]
+build-backend = "hatchling.build"
 
-]
-build-backend = "hatchling.build" # Use Hatchling as the build backend
-
-# Wheel build configuration
-# Specifies which packages to include in the wheel distribution
 [tool.hatch.build.targets.wheel]
-packages = ["src/twat_image", "src/image_alpha_utils"]
+packages = ["src/twat_image"]
 
-# Project Metadata Configuration
-# ------------------------------
-# Comprehensive project description, requirements, and compatibility information
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "CHANGELOG.md", "LICENSE"]
+
 [project]
 name = "twat-image"
-dynamic = ["version"] # Version is determined dynamically from VCS
-description = "A Python utility for converting images to include alpha channels based on grayscale values, and other image manipulations."
+dynamic = ["version"]
+description = "Deterministic image tools: geometry, scaling, alpha, color, print separations, deduplication and more."
 readme = "README.md"
-requires-python = ">=3.10" # Minimum Python version required
+requires-python = ">=3.12"
 license = "MIT"
 keywords = ["image", "alpha", "graphics", "utility", "conversion"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.10",
-  "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: Implementation :: CPython",
-  "Programming Language :: Python :: Implementation :: PyPy",
 ]
-# Runtime Dependencies
-# -------------------
-# External packages required for the project to function
 dependencies = ["fire", "numpy", "pillow"]
 
-# Project Authors
-# ---------------
 [[project.authors]]
 name = "Adam Twardoch"
 email = "adam+github@twardoch.com"
 
-# Project URLs
-# ------------
-# Links to project resources for documentation, issues, and source code
 [project.urls]
-Documentation = "https://github.com/twardoch/image-alpha-utils#readme"
-Issues = "https://github.com/twardoch/image-alpha-utils/issues"
-Source = "https://github.com/twardoch/image-alpha-utils"
+Documentation = "https://github.com/twardoch/twat-image#readme"
+Issues = "https://github.com/twardoch/twat-image/issues"
+Source = "https://github.com/twardoch/twat-image"
 
-# Plugin Registration (Example - adjust if needed)
-# -----------------------
-# Registers this package as a plugin for a hypothetical host ecosystem
 [project.entry-points."twat.plugins"]
 image = "twat_image"
 
@@ -75,7 +51,6 @@ twat-image-crop = "twat_image.__main__:cmd_crop"
 twat-image-outcrop = "twat_image.__main__:cmd_outcrop"
 twat-image-normalize = "twat_image.__main__:cmd_normalize"
 twat-image-genai = "twat_image.__main__:cmd_genai"
-imagealpha = "twat_image.gray2alpha:cli"
 
 # Version configuration using VCS (Git)
 [tool.hatch.version]
@@ -105,9 +80,12 @@ test-cov = "pytest --cov-report=term-missing --cov-config=pyproject.toml --cov=s
 type-check = "mypy src/twat_image tests"
 lint = ["ruff check src/twat_image tests", "ruff format src/twat_image tests"]
 
+[tool.hatch.envs.hatch-test]
+extra-dependencies = ["pytest-benchmark"]
+
 # Python version matrix for testing
 [[tool.hatch.envs.all.matrix]]
-python = ["3.10", "3.11", "3.12"]
+python = ["3.12", "3.13"]
 
 # Linting environment configuration
 [tool.hatch.envs.lint]
@@ -132,7 +110,7 @@ fmt = ["ruff format {args:.}", "ruff check --fix {args:.}"]
 all = ["style", "typing"]
 # Ruff (linter) configuration
 [tool.ruff]
-target-version = "py310"
+target-version = "py312"
 line-length = 120
 
 # Ruff lint rules configuration
@@ -196,7 +174,7 @@ ignore = [
 "tests/*" = ["S101"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.12"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
@@ -218,12 +196,11 @@ ignore_missing_imports = true
 source_pkgs = ["twat_image", "tests"]
 branch = true
 parallel = true
-# omit = ["src/image_alpha_utils/__about__.py"] # No __about__.py file exists
 
 # Coverage path mappings
 [tool.coverage.paths]
 twat_image = ["src/twat_image", "*/twat-image/src/twat_image"]
-tests = ["tests", "*/image-alpha-utils/tests"]
+tests = ["tests", "*/twat-image/tests"]
 
 # Coverage report configuration
 [tool.coverage.report]
@@ -231,69 +208,8 @@ exclude_lines = ["no cov", "if __name__ == .__main__.:", "if TYPE_CHECKING:"]
 
 # Optional dependencies
 [project.optional-dependencies]
-test = [
-  "pytest>=8.3.4",
-  "pytest-cov>=6.0.0",
-  "pytest-xdist>=3.6.1",                # For parallel test execution
-  "pytest-benchmark[histogram]>=5.1.0", # For performance testing
-
-]
-dev = [
-  "pre-commit>=4.1.0", # Git pre-commit hooks
-  "ruff>=0.9.6",       # Fast Python linter
-  "mypy>=1.15.0",      # Static type checker
-
-]
-
-docs = [
-  "mkdocs>=1.6.0",
-  "mkdocs-material>=9.5.0",
-  "mkdocstrings[python]>=0.27.0",
-]
-all = ["twat>=1.8.1", "fire", "numpy", "pillow", "twat-fs[all]>=2.7.7"]
-# Test environment configuration
-upload = ["twat-fs[all]>=2.7.7"]
-[tool.hatch.envs.test]
-dependencies = [".[test]"]
-
-# Test environment scripts
-[tool.hatch.envs.test.scripts]
-test = "python -m pytest -n auto {args:tests}"
-test-cov = "python -m pytest -n auto --cov-report=term-missing --cov-config=pyproject.toml --cov=src/twat_image --cov=tests {args:tests}"
-bench = "python -m pytest -v -p no:briefcase tests/test_benchmark.py --benchmark-only"
-bench-save = "python -m pytest -v -p no:briefcase tests/test_benchmark.py --benchmark-only --benchmark-json=benchmark/results.json"
-
-# Pytest configuration
-[tool.pytest.ini_options]
-markers = [
-  "benchmark: marks tests as benchmarks (select with '-m benchmark')",
-  "unit: mark a test as a unit test",
-  "integration: mark a test as an integration test",
-  "slow: marks tests as slow (select with '-m slow')",
-  "online: marks tests that require internet access",
-  "requires_api_key: marks tests that require API keys",
-]
-addopts = "-v -p no:briefcase"
-testpaths = ["tests"]
-python_files = ["test_*.py"]
-filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning"]
-asyncio_mode = "auto"
-
-# Pytest-benchmark configuration
-[tool.pytest-benchmark]
-min_rounds = 100
-min_time = 0.1
-histogram = true
-storage = "file"
-save-data = true
-compare = [
-  "min",    # Minimum time
-  "max",    # Maximum time
-  "mean",   # Mean time
-  "stddev", # Standard deviation
-  "median", # Median time
-  "iqr",    # Inter-quartile range
-  "ops",    # Operations per second
-  "rounds", # Number of rounds
-
-]
+genai = ["twat-genai"]
+test = ["pytest>=8.3.4", "pytest-cov>=6.0.0", "pytest-xdist>=3.6.1", "pytest-benchmark>=5.1.0"]
+dev = ["pre-commit>=4.1.0", "ruff>=0.9.6", "mypy>=1.15.0"]
+docs = ["mkdocs>=1.6.0", "mkdocs-material>=9.5.0", "mkdocstrings[python]>=0.27.0"]
+all = ["twat-image[genai]"]

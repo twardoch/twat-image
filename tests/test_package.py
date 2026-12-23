@@ -1,4 +1,4 @@
-"""Test suite for twat_image."""
+# this_file: tests/test_package.py
 
 import twat_image
 
