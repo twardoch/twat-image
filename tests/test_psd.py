@@ -157,3 +157,37 @@ def test_psd_when_extra_missing_then_names_it(tmp_path: Path, monkeypatch: pytes
     monkeypatch.setitem(sys.modules, "psd_tools", None)
     with pytest.raises(ImportError, match=r"twat-image\[psd\]"):
         psd.psd_build(str(_png(tmp_path / "a.png", (2, 2), "red")))
+
+
+def test_psd_layers_when_files_bad_then_reported_and_rest_listed(
+    mixed_folder: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    good, junk, cut = (mixed_folder / name for name in ("a.psd", "0-junk.psd", "cut.jpg"))
+    junk.write_bytes(b"junk")
+    cut.write_bytes(good.read_bytes()[:40])
+    locked = mixed_folder / "locked.jpg"
+    locked.write_bytes(good.read_bytes())
+    path_open = Path.open
+
+    def deny(path: Path, *args: object, **kwargs: object) -> object:
+        if path == locked:
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return path_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", deny)
+    with pytest.raises(SystemExit, match=r"^1$"):
+        cmd_psd_layers(argv=[str(mixed_folder), "--jpegs"])
+    result = capsys.readouterr()
+    assert result.out.splitlines() == [f"{mixed_folder / name}: base" for name in ("a.psd", "b.JPG")]
+    for bad in (junk, cut, locked):
+        assert f"cannot read layers: {bad}" in result.err
+
+
+def test_psd_layers_when_real_jpeg_named_then_same_note_as_in_folder(
+    mixed_folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photo, layered = mixed_folder / "photo.jpg", mixed_folder / "b.JPG"
+    cmd_psd_layers(argv=[str(photo), str(layered), "--jpegs"])
+    result = capsys.readouterr()
+    assert result.out.strip() == f"{layered}: base"
+    assert result.err.strip() == f"no layers in JPEG file: {photo}"

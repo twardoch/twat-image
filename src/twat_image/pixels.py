@@ -42,6 +42,11 @@ def to_8bit(image: Image.Image) -> Image.Image:
     raise ValueError(msg)
 
 
+def is_opaque(image: Image.Image) -> bool:
+    """Whether every pixel of the image is fully opaque."""
+    return not image.has_transparency_data or image.convert("RGBA").getchannel("A").getextrema() == (255, 255)
+
+
 def copy_metadata(source: Image.Image, result: Image.Image) -> Image.Image:
     """Keep resolution and compatible colour profiles without restoring EXIF orientation."""
     if "dpi" in source.info:

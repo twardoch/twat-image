@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -36,6 +37,8 @@ def _render(resvg: str, source: Path, size: list[str]) -> Image.Image:
         if done.returncode:
             msg = f"resvg cannot render {source}: {done.stderr.strip()}"
             raise RuntimeError(msg)
+        if done.stderr.strip():
+            print(f"{source}: {done.stderr.strip()}", file=sys.stderr)
         return load_image(target)
 
 
@@ -54,6 +57,11 @@ def svg_mono(
         msg = "give a positive width or height"
         raise ValueError(msg)
     sources = find_files(inputs, recursive=recursive, output=output, suffixes=SVG_SUFFIXES)
+    if output is not None and len(inputs) == 1 and Path(inputs[0]).expanduser().is_file():
+        target = Path(output).expanduser()
+        if target.suffix.lower() not in ("", ".png") and not target.is_dir():
+            msg = f"output must be a PNG file or a folder: {target}"
+            raise ValueError(msg)
     targets = plan_outputs(sources, output, "mono", ext="png", overwrite=overwrite, roots=inputs if recursive else ())
     if any(target.suffix.lower() != ".png" for target in targets):
         msg = "output must be a PNG file or a folder"

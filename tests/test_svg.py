@@ -9,8 +9,18 @@ from PIL import Image
 from twat_image import svg
 from twat_image.__main__ import cmd_svg_mono
 
-COLORS = ["black", "white", (127, 127, 127), (128, 128, 128), (0, 0, 0, 0), (0, 0, 0, 100), (0, 0, 0, 200), "yellow"]
-INK = [True, False, True, False, False, False, True, False]
+COLORS = [
+    "black",
+    "white",
+    (127, 127, 127),
+    (128, 128, 128),
+    (0, 0, 0, 0),
+    (0, 0, 0, 100),
+    (0, 0, 0, 200),
+    "yellow",
+    (0, 200, 0),
+]
+INK = [True, False, True, False, False, False, True, False, False]
 
 
 @pytest.fixture
@@ -45,8 +55,8 @@ def test_svg_mono_when_rendered_then_black_or_transparent_only(tmp_path: Path, c
     with Image.open(written) as image:
         assert image.format == "PNG"
         pixels = image.convert("RGBA")
-    assert [pixels.getpixel((x, 0))[3] == 255 for x in range(8)] == INK
-    assert all(pixels.getpixel((x, 0)) == (0, 0, 0, 255) for x in range(8) if INK[x])
+    assert [pixels.getpixel((x, 0))[3] == 255 for x in range(len(INK))] == INK
+    assert all(pixels.getpixel((x, 0)) == (0, 0, 0, 255) for x in range(len(INK)) if INK[x])
     assert set(pixels.getchannel("A").tobytes()) == {0, 255}
 
 
@@ -124,3 +134,30 @@ def test_svg_mono_when_resvg_fails_then_reason_shown_and_nothing_written(
     with pytest.raises(RuntimeError, match=r"a\.svg.*bad root node"):
         svg.svg_mono(str(source), width=8)
     assert list(tmp_path.iterdir()) == [source]
+
+
+def test_svg_mono_when_resvg_warns_then_warning_shown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake_run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        Image.new("RGBA", (2, 2)).save(command[-1])
+        return subprocess.CompletedProcess(command, 0, "", "Warning: failed to load 'gone.png'\n")
+
+    monkeypatch.setattr(shutil, "which", lambda name: name)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    source = _svg(tmp_path / "a.svg")
+    cmd_svg_mono(argv=[str(source), "--width=2"])
+    result = capsys.readouterr()
+    assert result.out.strip() == str(tmp_path / "a-mono.png")
+    assert result.err.strip() == f"{source}: Warning: failed to load 'gone.png'"
+
+
+def test_svg_mono_when_single_output_has_other_suffix_then_refused_unless_folder(
+    tmp_path: Path, commands: list[list[str]]
+) -> None:
+    source, out = _svg(tmp_path / "in.svg"), tmp_path / "out.svg"
+    with pytest.raises(ValueError, match="PNG"):
+        svg.svg_mono(str(source), width=8, output=out)
+    assert not out.exists() and not commands
+    out.mkdir()
+    assert svg.svg_mono(str(source), width=8, output=out) == [str(out / "in.png")]

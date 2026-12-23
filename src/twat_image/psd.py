@@ -10,7 +10,7 @@ from pathlib import Path
 from PIL import Image
 from twat.common.files import atomic_output, check_output
 
-from twat_image.files import expand_inputs, folder_images, load_image, require
+from twat_image.files import expand_inputs, folder_images, load_image, require, scan_failed
 from twat_image.pixels import to_8bit
 
 LayerSpec = str | Sequence[object]
@@ -83,9 +83,9 @@ def psd_build(
     return str(target)
 
 
-def _is_psd(path: Path) -> bool:
+def _has_layers(path: Path) -> bool:
     """Tell a PSD saved under a JPEG name from a real JPEG, which cannot hold layers."""
-    if path.suffix.lower() in PSD_SUFFIXES:
+    if path.suffix.lower() not in JPEG_SUFFIXES:
         return True
     with path.open("rb") as file:
         if file.read(len(PSD_SIGNATURE)) == PSD_SIGNATURE:
@@ -98,20 +98,27 @@ def psd_layers(*inputs: str, contains: str = "", jpegs: bool = False, recursive:
     """List top-level layers of PSD/PSB files or folders, optionally only names with ``--contains``.
 
     With ``--jpegs`` folder scans also look for PSD data in files named .jpg or .jpeg.
+    Files that cannot be read are reported on stderr and the command exits with status 1.
     """
     psd_tools = require("psd_tools", "psd")
+    suffixes = PSD_SUFFIXES + JPEG_SUFFIXES if jpegs else PSD_SUFFIXES
     files: list[Path] = []
     for item in inputs:
         path = Path(item).expanduser()
         if path.is_dir():
-            suffixes = PSD_SUFFIXES + JPEG_SUFFIXES if jpegs else PSD_SUFFIXES
-            files += filter(_is_psd, sorted(folder_images(path, recursive=recursive, suffixes=suffixes)))
+            files += sorted(folder_images(path, recursive=recursive, suffixes=suffixes))
         else:
             files.append(path)
     wanted = contains.lower()
-    return [
-        f"{path}: {layer.name}"
-        for path in files
-        for layer in psd_tools.PSDImage.open(path)
-        if wanted in layer.name.lower()
-    ]
+    lines: list[str] = []
+    for path in files:
+        try:
+            if jpegs and not _has_layers(path):
+                continue
+            names = [layer.name for layer in psd_tools.PSDImage.open(path)]
+        except Exception as error:  # psd-tools raises many types for damaged files
+            print(f"cannot read layers: {path}: {error or type(error).__name__}", file=sys.stderr)
+            scan_failed.set(True)
+            continue
+        lines += [f"{path}: {name}" for name in names if wanted in name.lower()]
+    return lines

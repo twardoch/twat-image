@@ -15,10 +15,11 @@ from typing import IO
 from PIL import Image, ImageColor, ImageOps, TiffImagePlugin
 from twat.common.files import atomic_output, check_output
 
-from twat_image.pixels import copy_metadata, to_8bit
+from twat_image.pixels import copy_metadata, is_opaque, to_8bit
 
 ALPHA_SUFFIXES = (".png", ".webp", ".tif", ".tiff")
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif"})
+ALPHA_OUTPUT_ERROR = "alpha output requires PNG, WebP or TIFF"
 JPEG_QUALITY = 95
 scan_failed = ContextVar("scan_failed", default=False)
 
@@ -221,8 +222,7 @@ def output_names(
     ext = f".{ext.lstrip('.')}" if ext else None
     if target and len(sources) == 1 and target.suffix.lower() in IMAGE_SUFFIXES and not target.is_dir():
         if alpha and target.suffix.lower() not in ALPHA_SUFFIXES:
-            msg = "alpha output requires PNG, WebP or TIFF"
-            raise ValueError(msg)
+            raise ValueError(ALPHA_OUTPUT_ERROR)
         outputs = [target]
         target = None
     elif target:
@@ -306,20 +306,37 @@ def run_batch(
     overwrite: bool = False,
     protect: Sequence[str | Path] = (),
     recursive: bool = False,
-    alpha: bool = False,
+    alpha: bool | None = False,
     joiner: str = "-",
+    preflight: Callable[[list[Path]], None] | None = None,
 ) -> list[str]:
-    """Apply ``transform`` to every input image and return the written paths."""
+    """Apply ``transform`` to every input image and return the written paths.
+
+    ``alpha=None`` refuses formats without transparency only for results that are not fully opaque.
+    ``preflight`` receives all sources before anything is written.
+    """
     sources = expand_inputs(inputs, recursive=recursive, output=output)
     roots = inputs if recursive else ()
     outputs = plan_outputs(
-        sources, output, tag, ext=ext, overwrite=overwrite, protect=protect, roots=roots, alpha=alpha, joiner=joiner
+        sources,
+        output,
+        tag,
+        ext=ext,
+        overwrite=overwrite,
+        protect=protect,
+        roots=roots,
+        alpha=bool(alpha),
+        joiner=joiner,
     )
+    if preflight:
+        preflight(sources)
     originals = [*sources, *protect]
     written = []
     for src, dst in zip(sources, outputs, strict=True):
         image = load_image(src)
         result = copy_metadata(image, transform(image))
+        if alpha is None and dst.suffix.lower() not in ALPHA_SUFFIXES and not is_opaque(result):
+            raise ValueError(ALPHA_OUTPUT_ERROR)
         written.append(str(save_image(result, dst, inputs=originals, overwrite=overwrite)))
     return written
 

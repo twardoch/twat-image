@@ -20,7 +20,7 @@ from twat_image.files import (
     run_batch,
     save_image,
 )
-from twat_image.pixels import to_8bit
+from twat_image.pixels import is_opaque, to_8bit
 
 STANDARD_RATIOS = ((2, 1), (16, 9), (3, 2), (1, 1), (2, 3), (9, 16), (1, 2))
 INPAINT_FILLS = {"ns": "INPAINT_NS", "telea": "INPAINT_TELEA"}
@@ -96,12 +96,12 @@ def _inpaint(canvas: Image.Image, box: Box, fill: str) -> Image.Image:
     cv2 = require("cv2", "scale")
     method = getattr(cv2, INPAINT_FILLS[fill])
     original = canvas.crop(box)
-    # Premultiplied samples keep colours hidden under transparency out of the new area.
+    # Premultiplied samples keep the black of transparent pixels from darkening the new area.
     samples = np.array(canvas.convert("RGBa"))
     mask = np.full(samples.shape[:2], 255, dtype=np.uint8)
     mask[box[1] : box[3], box[0] : box[2]] = 0
     color = cv2.inpaint(samples[..., :3].copy(), mask, INPAINT_RADIUS, method)
-    if original.getchannel("A").getextrema() == (255, 255):
+    if is_opaque(original):
         alpha = np.full_like(mask, 255)
     else:
         alpha = cv2.inpaint(samples[..., 3].copy(), mask, INPAINT_RADIUS, method)
@@ -229,8 +229,19 @@ def resize_canvas(
     ``--fill ns`` (default) or ``telea`` continues the image with OpenCV; ``transparent`` or a color is flat.
     """
 
+    inpaint = _is_inpaint(fill)
+
     def transform(image: Image.Image) -> Image.Image:
         return recanvas(image, width=width, height=height, center=center, fill=fill)
+
+    def preflight(sources: list[Path]) -> None:
+        """Without OpenCV, fail before the first output if any image needs inpainting."""
+        try:
+            require("cv2", "scale")
+        except ImportError:
+            for image in map(load_image, sources):
+                if (width or 0) > image.width or (height or 0) > image.height:
+                    raise
 
     return run_batch(
         inputs,
@@ -240,7 +251,8 @@ def resize_canvas(
         ext="png",
         overwrite=overwrite,
         recursive=recursive,
-        alpha=not _is_inpaint(fill),
+        alpha=None if inpaint else True,
+        preflight=preflight if inpaint else None,
     )
 
 

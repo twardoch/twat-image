@@ -2,6 +2,7 @@
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -210,3 +211,56 @@ def test_resize_canvas_when_inpainting_then_jpeg_allowed_and_transparent_refused
         geometry.resize_canvas(str(source), width=8, fill="transparent", output=tmp_path / "clear.jpg")
     with pytest.raises(FileExistsError):
         geometry.resize_canvas(str(source), width=6, output=tmp_path / "wide.jpg")
+
+
+@pytest.mark.parametrize("ext", ["jpg", "bmp", "gif"])
+@pytest.mark.parametrize("width", [4, 12])
+def test_resize_canvas_when_result_transparent_then_opaque_format_refused(tmp_path: Path, ext: str, width: int) -> None:
+    source = tmp_path / "a.png"
+    Image.new("RGBA", (8, 8), (255, 0, 0, 100)).save(source)
+    with pytest.raises(ValueError, match="alpha output requires"):
+        geometry.resize_canvas(str(source), width=width, output=tmp_path / f"grow.{ext}")
+    assert list(tmp_path.iterdir()) == [source]
+
+
+def test_resize_canvas_when_crop_removes_transparency_then_jpeg_allowed(tmp_path: Path) -> None:
+    image = Image.new("RGBA", (8, 8), "red")
+    image.paste((0, 0, 0, 0), (4, 0, 8, 8))
+    image.save(tmp_path / "a.png")
+    [written] = geometry.resize_canvas(str(tmp_path / "a.png"), width=4, output=tmp_path / "a.jpg")
+    with Image.open(written) as result:
+        assert result.size == (4, 8)
+
+
+def test_resize_canvas_when_opencv_missing_and_later_image_grows_then_nothing_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "cv2", None)
+    Image.new("RGB", (16, 8)).save(tmp_path / "a.png")
+    # Stored 16x8 but displayed 8x16, so a width of 12 adds space.
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.new("RGB", (16, 8)).save(tmp_path / "b.jpg", exif=exif)
+    out = tmp_path / "out"
+    with pytest.raises(ImportError, match=r"twat-image\[scale\]"):
+        geometry.resize_canvas(str(tmp_path), width=12, output=out)
+    assert not out.exists()
+    assert len(geometry.resize_canvas(str(tmp_path), width=8, output=out)) == 2, "cropping needs no OpenCV"
+
+
+@pytest.mark.parametrize("fill", ["ns", "telea"])
+def test_recanvas_when_partly_transparent_then_color_neither_shifts_nor_darkens(fill: str) -> None:
+    even = geometry.recanvas(Image.new("RGBA", (16, 16), (100, 50, 20, 128)), width=24, fill=fill)
+    assert even.getpixel((20, 8)) == pytest.approx((100, 50, 20, 128), abs=12)
+    half = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    half.paste((255, 0, 0, 255), (0, 0, 32, 16))
+    grown = np.asarray(geometry.recanvas(half, width=64, fill=fill))[:, 32:]
+    assert grown[grown[..., 3] > 40][:, 0].min() >= 240, "transparent pixels must not darken the edge"
+
+
+def test_recanvas_when_inpainted_pixel_transparent_then_no_hidden_color() -> None:
+    half = Image.new("RGBA", (11, 11), (0, 0, 0, 0))
+    half.paste((255, 200, 90, 255), (0, 0, 11, 5))
+    grown = np.asarray(geometry.recanvas(half, width=33, height=22, fill="telea"))
+    clear = grown[grown[..., 3] == 0]
+    assert len(clear) and not clear.any()
