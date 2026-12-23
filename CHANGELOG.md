@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-23
+
 ### Added
 - `recanvas --fill ns` and `--fill telea` continue the image into new space with OpenCV inpainting.
   Opaque 8-bit images give the same pixels as the original `imgrecanvas` script. Transparency is continued too.
@@ -25,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Adding space therefore needs the `scale` extra and stops with an install hint without it. Cropping does not.
   Pass `--fill transparent` for the old result.
 - `recanvas` with `ns` or `telea` accepts a JPEG, BMP or GIF `--output` when the result is fully opaque.
+- The `genai` extra requires `twat-genai` 3.0.1, which fixes lost and mismatched generation jobs.
 
 ## [3.0.0]
 

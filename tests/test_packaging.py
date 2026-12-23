@@ -34,7 +34,7 @@ def test_all_extra_covers_every_extra() -> None:
 def test_image_generation_entry_points_and_extra() -> None:
     assert {"generate", "edit", "backends", "models", "query"} <= COMMANDS.keys()
     assert "genai" not in COMMANDS
-    assert PROJECT["optional-dependencies"]["genai"] == ["twat-genai[all]>=3.0.0"]
+    assert PROJECT["optional-dependencies"]["genai"] == ["twat-genai[all]>=3.0.1"]
 
 
 def _python(code: str) -> subprocess.CompletedProcess[str]:

@@ -243,7 +243,7 @@ exclude_lines = ["no cov", "if __name__ == .__main__.:", "if TYPE_CHECKING:"]
 
 # Optional dependencies
 [project.optional-dependencies]
-genai = ["twat-genai[all]>=3.0.0"]
+genai = ["twat-genai[all]>=3.0.1"]
 color = ["scikit-image", "scipy"]
 optimize = ["pyoxipng"]
 psd = ["psd-tools>=1.28"]
