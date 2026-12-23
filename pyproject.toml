@@ -95,7 +95,9 @@ dependencies = [
   "pytest-cov>=6.0.0", # Coverage reporting
   "mypy>=1.15.0",      # Static type checker
   "ruff>=0.9.6",       # Fast Python linter
+  "pytest-benchmark>=5.1.0",
 ]
+features = ["color", "optimize", "psd", "scale"]
 
 # Scripts available in the default environment
 [tool.hatch.envs.default.scripts]

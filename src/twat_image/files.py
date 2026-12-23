@@ -23,6 +23,7 @@ def coerce_color(value: ColorValue) -> tuple[int, int, int, int]:
     """Turn a colour as Fire delivers it (name, hex, int, tuple) into RGBA."""
     if isinstance(value, int):  # Fire reads "000000" or "112233" as an int
         value = f"#{value:06d}"
+    rgb: Sequence[int]
     if isinstance(value, str):
         if value.lower() == "transparent":
             return (0, 0, 0, 0)

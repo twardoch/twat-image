@@ -9,6 +9,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0]
+
+### Added
+- Batch verbs for files or folders: `recanvas`, `border`, `quart`, `dpi`, `gray`, `matte`, `flatten`, `repalette`,
+  `colormatch`, `halftone`, `colsep`, `scanify`, `dedup`, `sort`, `rename-match`, `optimize`, `rmbg`, `mask`,
+  `unibg`, `psd-build`, `psd-layers`, `proxy-split`, `proxy-delta`, `proxy-merge`.
+- Extras `color`, `scale`, `optimize`, `psd`, `macos`, `genai`, `all`.
+- `scale --fit/--engine/--quality`, `normalize --level`, `outcrop --ratio`, crop by ratio or size.
+
+### Changed
+- Python 3.12 or later.
+- `scale`, `crop`, `outcrop`, `normalize` and `convert` now take `INPUTS...` and `--output` instead of
+  `INPUT OUTPUT`; `crop` takes `--box L,T,R,B` instead of four positionals.
+- No command overwrites a file without `--overwrite`; `dedup`, `sort` and `rename-match` need `--apply`.
+- `outcrop` output is always RGBA PNG by default.
+
+### Removed
+- The `image_alpha_utils` import alias and the `imagealpha` script.
+
+### Fixed
+- The benchmark tests now have their `pytest-benchmark` fixture.
+
 ## [Unreleased]
 
 ### Added

@@ -1,80 +1,111 @@
+---
+this_file: README.md
+---
+
 # twat-image
 
 [![CI](https://github.com/twardoch/twat-image/actions/workflows/ci.yml/badge.svg)](https://github.com/twardoch/twat-image/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/twat-image)](https://pypi.org/project/twat-image/)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-`twat-image` is the image domain package for the `twat` plugin ecosystem. It owns deterministic image operations and delegates AI generation or editing to `twat_genai` when that optional package is installed.
-
-**[Documentation](https://github.com/twardoch/twat-image#readme)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/twardoch/twat-image/issues)
+Deterministic image tools from one command: crop, scale, recolour, separate, deduplicate, optimize. The image
+plugin of the `twat` ecosystem. AI generation and editing are delegated to `twat_genai`.
 
 ## Install
 
 ```bash
-pip install twat-image
+pip install twat-image            # core: Pillow, NumPy, Fire
+pip install "twat-image[all]"     # every extra
 ```
 
-For development:
+Python 3.12 or later.
+
+## CLI
 
 ```bash
-pip install -e ".[test,dev]"
+twat-image crop photos/ --ratio 1:1 --output square/
+twat-image scale photo.jpg --fit 2000
+twat-image dedup photos/            # dry run; add --apply to delete
+twat-image gray2alpha logo.jpg logo.png --color black
 ```
+
+### Common options
+
+Batch verbs take files or folders. Without `--output` the result goes next to each input with a tag in its name
+(`photo-crop.jpg`). `--output` is a file name for a single input, otherwise a folder. Nothing is overwritten unless
+you pass `--overwrite`. `dedup`, `sort` and `rename-match` change nothing until you pass `--apply`.
+
+### Commands
+
+| Command | What it does | Main options |
+|---|---|---|
+| `info FILE` | size, mode, format, fingerprint | |
+| `convert` | change format | `--fmt webp` |
+| `scale` | resize | `--width --height --factor --fit`, `--engine pillow\|opencv\|wand\|sips`, `--quality` |
+| `dpi` | report or set DPI | `--set 300` |
+| `crop` | centred or exact crop; default is the nearest standard ratio | `--ratio 16:9`, `--size 800x600`, `--box L,T,R,B` |
+| `outcrop` | grow the canvas | `--left --top --right --bottom`, `--ratio`, `--fill` |
+| `recanvas` | set canvas size, no resampling | `--width --height --center --fill` |
+| `border` | border inside the edges | `--thickness --color` |
+| `quart` | cut into four quarters | |
+| `gray2alpha IN OUT` | alpha mask from brightness (`IN` may be a folder, `-` is stdin) | `--color --white-point --black-point --negative` |
+| `gray` | grayscale, optionally as alpha mask | `--contrast`, `--denoise median\|gaussian`, `--alpha --color` |
+| `matte WHITE BLACK` | alpha from the same subject on white and on black | |
+| `flatten` | remove transparency | `--color` |
+| `normalize` | auto-contrast | `--level 1\|2\|3`, `--equalize` |
+| `repalette` | recolour with a palette | `--colors rrggbb-rrggbb-rrggbb`, `--method fast\|interp\|dither\|smooth\|lum_fast\|lum_interp` |
+| `colormatch` | take the colours of another image | `--reference FILE` |
+| `halftone` | line screen | `--angle --interval --max-thickness --wave-height --invert` |
+| `colsep` | colour separations | `--mode rgb\|cmyk\|dom\|sep`, `--colors`, `--num`, `--gray --alpha --alphaneg` |
+| `scanify` | make it look scanned | `--mix N --seed --rotation --blur --noise` |
+| `dedup` | delete visual duplicates, keep the largest | `--apply` |
+| `sort FOLDER` | rename in order of visual similarity | `--apply` |
+| `rename-match FOLDER REFERENCE` | rename after the closest reference image | `--apply` |
+| `optimize` | shrink PNGs | `--level --quality --jpeg --max-width --inplace --dry-run` |
+| `rmbg` / `mask` / `unibg` | remove background, save mask, even out background (macOS 14+) | `--grow --blur --color --strength` |
+| `psd-build IMAGE[,opacity,x,y] ...` | layered PSD, bottom layer first | `--size first\|min\|max\|WxH`, `--center` |
+| `psd-layers` | list PSD layers | `--contains TEXT` |
+| `proxy-split` | make a small proxy | `--width 25%` |
+| `proxy-delta ORIGINAL EDITED` | what changed on the proxy | `--refine` |
+| `proxy-merge ORIGINAL DELTA` | apply the change at full size | `--refined`, `--command "tool %i %o"` |
+| `genai generate\|edit` | hand over to `twat-genai` | `--output-dir` |
+
+Every command also exists as `twat-image-<command>`.
+
+### Extras
+
+| Extra | Needed for |
+|---|---|
+| `color` | `repalette --method fast\|interp`, `colormatch`, `colsep --mode dom` |
+| `scale` | `scale --engine opencv\|wand` (Wand also needs ImageMagick) |
+| `optimize` | `optimize` without external binaries (`pngquant`, `optipng`, `pngcrush` are used when installed) |
+| `psd` | `psd-build`, `psd-layers` |
+| `macos` | `rmbg`, `mask`, `unibg` |
+| `genai` | `genai generate`, `genai edit` |
+| `all` | all of the above |
 
 ## Python API
 
 ```python
 from PIL import Image
-from twat_image import igray2alpha, scale_image, read_image_metadata
+from twat_image import igray2alpha, scale_image
+from twat_image.color import parse_palette, repalette
 
 image = Image.open("logo.png")
-mask = igray2alpha(image, color="black", white_point=0.9, black_point=0.1)
-mask.save("logo-alpha.png")
-
-small = scale_image(image, width=512)
-small.save("logo-512.png")
-
-print(read_image_metadata("logo.png"))
+igray2alpha(image, color="black").save("logo-alpha.png")
+scale_image(image, width=512).save("logo-512.png")
+repalette(image, parse_palette("102030-d04020-f0e0c0")).save("logo-3c.png")
 ```
 
-Deterministic helpers include:
-
-- `igray2alpha` / `gray2alpha`: grayscale-derived alpha masks.
-- `alpha_from_diff`: alpha from the grayscale difference of two images.
-- `normalize_image`: auto-contrast and optional equalization.
-- `scale_image`, `crop_image`, `outcrop_image`: basic geometry.
-- `convert_image`: format conversion through Pillow.
-- `read_image_metadata`, `find_duplicate_images`: dimensions, format, and average-hash duplicate grouping.
-
-## CLI
-
-```bash
-python -m twat_image --help
-python -m twat_image gray2alpha input.jpg output.png --color black
-python -m twat_image scale input.png output.png --width 512
-python -m twat_image crop input.png crop.png 10 10 300 300
-python -m twat_image outcrop input.png padded.png --left 40 --right 40 --top 20 --bottom 20
-python -m twat_image normalize input.png normalized.png
-python -m twat_image metadata input.png
-```
-
-The legacy `imagealpha` script remains as a compatibility alias for the original grayscale-to-alpha command.
+Each command lives in a module of the same theme: `geometry`, `scale`, `dpi`, `alpha`, `color`, `printing`,
+`scanify`, `similarity`, `optimize`, `background`, `psd`, `proxy`.
 
 ## AI image boundary
 
-`twat-image` does not contain provider clients. Use `generate_image()` and `edit_image()` as thin adapters to `twat_genai`:
+`twat-image` contains no provider clients. `generate_image()` and `edit_image()` are thin adapters to `twat_genai`.
 
-```python
-from twat_image import generate_image, edit_image
+## Development
 
-generate_image("a black cat drawn as clean vector art", output_dir="out")
-edit_image("make it look like ink on paper", "input.png", output_dir="out")
+```bash
+uvx hatch test
 ```
-
-Install and configure `twat-genai` separately for OpenAI, Gemini/Nano Banana, Fal, or future provider engines.
-
-## Reference scripts
-
-Reusable deterministic work from `reference/bin-img-vid/imggray2alpha`, `imgalphafromdiff.py`, `imgscale.py`, `imgcrop`, `imgoutcrop`, and `imgdedup` is represented by the APIs above. Provider-heavy scripts such as `imgquotio.py` and `imgnanobanatrans.py` belong in `twat_genai`; this package only calls that boundary.
-
-Local shell workflow glue remains in `reference/bin-img-vid/` because it encodes workstation-specific pipelines rather than reusable library behavior.

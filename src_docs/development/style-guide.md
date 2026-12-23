@@ -6,7 +6,7 @@ this_file: src_docs/development/style-guide.md
 
 ## Code conventions
 
-- **Python 3.10+** — use `X | Y` unions, `match`/`case`, `pathlib.Path`
+- **Python 3.12+** — use `X | Y` unions, `match`/`case`, `pathlib.Path`
 - **Line length**: 120 characters (enforced by Ruff)
 - **Imports**: `from __future__ import annotations` at the top of every module
 - **Type hints**: required on all public functions; use the simplest form (`list`, `dict`, `tuple`)

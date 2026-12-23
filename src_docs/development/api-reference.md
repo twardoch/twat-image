@@ -56,11 +56,11 @@ Frozen dataclass: `path`, `width`, `height`, `mode`, `format`, `fingerprint`.
 
 RGBA image whose alpha encodes the grayscale pixel difference of `base` and `changed`.
 
-### `normalize_image(image, *, autocontrast=True, equalize=False)`
+### `normalize_image(image, *, autocontrast=True, equalize=False, level=None)`
 
 Return a contrast-normalised copy of `image`.
 
-### `scale_image(image, *, width=None, height=None, factor=None)`
+### `scale_image(image, *, width=None, height=None, factor=None, fit=None, engine='pillow', quality='best')`
 
 Resize `image`. Exactly one of the three keyword args should be provided.
 
@@ -68,11 +68,11 @@ Resize `image`. Exactly one of the three keyword args should be provided.
 
 Crop to the given pixel rectangle.
 
-### `outcrop_image(image, *, left=0, right=0, top=0, bottom=0, fill_color=(255, 255, 255))`
+### `outcrop_image(image, *, left=0, right=0, top=0, bottom=0, fill=(0, 0, 0, 0))`
 
 Extend canvas by padding each edge.
 
-### `convert_image(src, dst)`
+### `convert_image(src, dst, *, fmt=None, overwrite=False)`
 
 Transcode `src` to `dst`, inferring format from the file extension.
 

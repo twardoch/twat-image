@@ -6,7 +6,7 @@ this_file: src_docs/getting-started/installation.md
 
 ## Requirements
 
-- Python 3.10 or later
+- Python 3.12 or later
 - [Pillow](https://pillow.readthedocs.io/) (installed automatically)
 - [NumPy](https://numpy.org/) (installed automatically)
 
@@ -25,14 +25,13 @@ uv add twat-image
 ## Optional extras
 
 ```bash
-# Include twat-fs upload helpers (used by some genai workflows)
-pip install "twat-image[upload]"
-
-# Full stack with twat host
-pip install "twat-image[all]"
-
-# Documentation toolchain
-pip install "twat-image[docs]"
+pip install "twat-image[color]"     # palette remapping, colour matching, dominant-colour separations
+pip install "twat-image[scale]"     # OpenCV and Wand scaling engines
+pip install "twat-image[optimize]"  # PNG optimizer that needs no external binary
+pip install "twat-image[psd]"       # layered PSD files
+pip install "twat-image[macos]"     # background removal through Apple Vision
+pip install "twat-image[genai]"     # AI generation and editing through twat-genai
+pip install "twat-image[all]"       # all of the above
 ```
 
 ## Development install

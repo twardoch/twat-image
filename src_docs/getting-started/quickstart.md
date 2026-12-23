@@ -56,9 +56,9 @@ for paths in groups:
 
 ```bash
 twat-image gray2alpha input.jpg output.png --color black
-twat-image scale     input.png out.png --width 512
-twat-image crop      input.png crop.png 10 10 300 300
-twat-image outcrop   input.png padded.png --left 40 --right 40
-twat-image normalize input.png normalized.png
-twat-image metadata  input.png
+twat-image scale     input.png --width 512 --output out.png
+twat-image crop      input.png --box 10,10,300,300 --output crop.png
+twat-image outcrop   input.png --left 40 --right 40 --output padded.png
+twat-image normalize input.png --output normalized.png
+twat-image info      input.png
 ```

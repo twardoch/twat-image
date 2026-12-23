@@ -289,7 +289,7 @@ def igray2alpha(
 def gray2alpha(
     input_path: str | Path = "-",
     output_path: str | Path = "-",
-    color: ColorSpec = "black",
+    color: ColorSpec | int = "black",
     white_point: float = 0.9,
     black_point: float = 0.1,
     *,

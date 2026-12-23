@@ -67,7 +67,7 @@ def _vignette(pixels: np.ndarray, strength: float) -> np.ndarray:
     height, width = pixels.shape[:2]
     y, x = np.ogrid[:height, :width]
     distance = np.hypot(x - width / 2, y - height / 2) / np.hypot(width / 2, height / 2)
-    return pixels * np.clip(1 - distance * strength, 1 - strength, 1)[..., None]
+    return np.asarray(pixels * np.clip(1 - distance * strength, 1 - strength, 1)[..., None])
 
 
 def scanify_image(

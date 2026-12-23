@@ -106,7 +106,7 @@ def _nearest_lab(pixels: np.ndarray, palette: Sequence[RGB], steps: int) -> np.n
         colors = np.round(np.clip(skcolor.lab2rgb(lab[None])[0], 0, 1) * 255).astype(np.uint8)
     unique, inverse = np.unique(pixels, axis=0, return_inverse=True)
     _, nearest = spatial.cKDTree(lab).query(skcolor.rgb2lab(unique[None] / 255.0)[0])
-    return colors[nearest][inverse.ravel()]
+    return np.asarray(colors[nearest][inverse.ravel()])
 
 
 def repalette(image: Image.Image, palette: Sequence[RGB], *, method: str = "fast", shades: int = 253) -> Image.Image:

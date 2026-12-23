@@ -4,104 +4,59 @@ this_file: src_docs/user-guide/cli-reference.md
 
 # CLI Reference
 
-`twat-image` installs several entry points. The main one is `twat-image`; individual sub-commands are also available as standalone scripts for shell pipelines.
+`twat-image <command> [inputs] [options]`. Add `--help` after a command for its options.
 
-## `twat-image` (main dispatcher)
+## Common options
 
-```
-twat-image <command> [options]
-```
-
-Run `twat-image --help` for the full list of sub-commands.
-
-______________________________________________________________________
+Batch verbs take files or folders. Without `--output` the result goes next to each input with a tag in its name
+(`photo-crop.jpg`). `--output` is a file name for a single input, otherwise a folder. Nothing is overwritten unless
+you pass `--overwrite`. `dedup`, `sort` and `rename-match` change nothing until you pass `--apply`.
 
 ## Commands
 
-### `gray2alpha`
+| Command | What it does | Main options |
+|---|---|---|
+| `info FILE` | size, mode, format, fingerprint | |
+| `convert` | change format | `--fmt webp` |
+| `scale` | resize | `--width --height --factor --fit`, `--engine pillow\|opencv\|wand\|sips`, `--quality` |
+| `dpi` | report or set DPI | `--set 300` |
+| `crop` | centred or exact crop; default is the nearest standard ratio | `--ratio 16:9`, `--size 800x600`, `--box L,T,R,B` |
+| `outcrop` | grow the canvas | `--left --top --right --bottom`, `--ratio`, `--fill` |
+| `recanvas` | set canvas size, no resampling | `--width --height --center --fill` |
+| `border` | border inside the edges | `--thickness --color` |
+| `quart` | cut into four quarters | |
+| `gray2alpha IN OUT` | alpha mask from brightness (`IN` may be a folder, `-` is stdin) | `--color --white-point --black-point --negative` |
+| `gray` | grayscale, optionally as alpha mask | `--contrast`, `--denoise median\|gaussian`, `--alpha --color` |
+| `matte WHITE BLACK` | alpha from the same subject on white and on black | |
+| `flatten` | remove transparency | `--color` |
+| `normalize` | auto-contrast | `--level 1\|2\|3`, `--equalize` |
+| `repalette` | recolour with a palette | `--colors rrggbb-rrggbb-rrggbb`, `--method fast\|interp\|dither\|smooth\|lum_fast\|lum_interp` |
+| `colormatch` | take the colours of another image | `--reference FILE` |
+| `halftone` | line screen | `--angle --interval --max-thickness --wave-height --invert` |
+| `colsep` | colour separations | `--mode rgb\|cmyk\|dom\|sep`, `--colors`, `--num`, `--gray --alpha --alphaneg` |
+| `scanify` | make it look scanned | `--mix N --seed --rotation --blur --noise` |
+| `dedup` | delete visual duplicates, keep the largest | `--apply` |
+| `sort FOLDER` | rename in order of visual similarity | `--apply` |
+| `rename-match FOLDER REFERENCE` | rename after the closest reference image | `--apply` |
+| `optimize` | shrink PNGs | `--level --quality --jpeg --max-width --inplace --dry-run` |
+| `rmbg` / `mask` / `unibg` | remove background, save mask, even out background (macOS 14+) | `--grow --blur --color --strength` |
+| `psd-build IMAGE[,opacity,x,y] ...` | layered PSD, bottom layer first | `--size first\|min\|max\|WxH`, `--center` |
+| `psd-layers` | list PSD layers | `--contains TEXT` |
+| `proxy-split` | make a small proxy | `--width 25%` |
+| `proxy-delta ORIGINAL EDITED` | what changed on the proxy | `--refine` |
+| `proxy-merge ORIGINAL DELTA` | apply the change at full size | `--refined`, `--command "tool %i %o"` |
+| `genai generate\|edit` | hand over to `twat-genai` | `--output-dir` |
 
-Convert an image to RGBA using its grayscale luminance as the alpha channel.
+Every command also exists as `twat-image-<command>`.
 
-```bash
-twat-image gray2alpha INPUT OUTPUT [--color COLOR] [--white_point WP] [--black_point BP] [--negative]
-```
+## Extras
 
-| Option          | Default | Description                                                 |
-| --------------- | ------- | ----------------------------------------------------------- |
-| `--color`       | `black` | Fill color (name, hex, or `R,G,B`)                          |
-| `--white_point` | `0.9`   | Threshold above which pixels become fully white in the mask |
-| `--black_point` | `0.1`   | Threshold below which pixels become fully black in the mask |
-| `--negative`    | off     | Invert alpha assignment (bright → opaque)                   |
-
-Pass `-` as `INPUT` or `OUTPUT` to use stdin / stdout.
-
-### `scale`
-
-Resize an image.
-
-```bash
-twat-image scale INPUT OUTPUT [--width W] [--height H] [--factor F]
-```
-
-### `crop`
-
-Crop a rectangular region.
-
-```bash
-twat-image crop INPUT OUTPUT LEFT UPPER RIGHT LOWER
-```
-
-### `outcrop`
-
-Pad an image with a solid border.
-
-```bash
-twat-image outcrop INPUT OUTPUT [--left N] [--right N] [--top N] [--bottom N] [--fill_color COLOR]
-```
-
-### `normalize`
-
-Apply auto-contrast (and optionally histogram equalisation).
-
-```bash
-twat-image normalize INPUT OUTPUT [--no-autocontrast] [--equalize]
-```
-
-### `convert`
-
-Transcode between formats.
-
-```bash
-twat-image convert INPUT OUTPUT
-```
-
-### `metadata`
-
-Print image metadata as JSON.
-
-```bash
-twat-image metadata INPUT
-```
-
-### `info`
-
-Print version and available sub-commands.
-
-```bash
-twat-image info
-```
-
-______________________________________________________________________
-
-## Standalone scripts
-
-| Script                  | Equivalent                    |
-| ----------------------- | ----------------------------- |
-| `twat-image-gray2alpha` | `twat-image gray2alpha`       |
-| `twat-image-scale`      | `twat-image scale`            |
-| `twat-image-crop`       | `twat-image crop`             |
-| `twat-image-outcrop`    | `twat-image outcrop`          |
-| `twat-image-normalize`  | `twat-image normalize`        |
-| `twat-image-convert`    | `twat-image convert`          |
-| `twat-image-info`       | `twat-image info`             |
-| `imagealpha`            | Legacy alias for `gray2alpha` |
+| Extra | Needed for |
+|---|---|
+| `color` | `repalette --method fast\|interp`, `colormatch`, `colsep --mode dom` |
+| `scale` | `scale --engine opencv\|wand` (Wand also needs ImageMagick) |
+| `optimize` | `optimize` without external binaries (`pngquant`, `optipng`, `pngcrush` are used when installed) |
+| `psd` | `psd-build`, `psd-layers` |
+| `macos` | `rmbg`, `mask`, `unibg` |
+| `genai` | `genai generate`, `genai edit` |
+| `all` | all of the above |

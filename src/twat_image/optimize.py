@@ -72,7 +72,7 @@ def _jpeg_bytes(path: Path, quality: int) -> bytes | None:
     """JPEG version of an opaque PNG, or None when the image uses transparency."""
     with Image.open(path) as image:
         rgba = image.convert("RGBA")
-    if rgba.getextrema()[3][0] < 255:
+    if rgba.getchannel("A").getextrema() != (255, 255):
         return None
     buffer = io.BytesIO()
     rgba.convert("RGB").save(buffer, format="JPEG", quality=quality, optimize=True, progressive=True)

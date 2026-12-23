@@ -41,7 +41,7 @@ Extend an image by padding each edge. The new canvas is filled with the specifie
 from twat_image import outcrop_image
 
 padded = outcrop_image(img, left=40, right=40, top=20, bottom=20)
-padded = outcrop_image(img, left=20, fill_color=(0, 0, 0))  # black padding
+padded = outcrop_image(img, left=20, fill=(0, 0, 0))  # black padding
 ```
 
 ## Contrast

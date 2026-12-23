@@ -94,6 +94,6 @@ twat-image gray2alpha input.png output.png --negative
 # Read from stdin, write to stdout
 cat input.png | twat-image gray2alpha - - > output.png
 
-# Legacy alias
-imagealpha input.png output.png
+# A folder of images into another folder (existing files need --overwrite)
+twat-image gray2alpha scans/ masks/
 ```
