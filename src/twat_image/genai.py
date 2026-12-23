@@ -69,7 +69,7 @@ def _makes_images(model: dict[str, Any]) -> bool:
         return bool(_IMAGE_OPS.intersection([operations] if isinstance(operations, str) else operations))
     if kind := model.get("kind"):
         return "image" in kind.lower()
-    tool = model.get("tool", "").lower()
+    tool = str(model.get("tool") or model.get("command") or "").lower()
     return "video" not in tool and "audio" not in tool
 
 
@@ -88,6 +88,11 @@ def _report(result: MediaResult) -> None:
         print(f"Job pending. Collect it with {command}", file=sys.stderr)
         if not result.files:
             raise SystemExit(1)
+    elif not result.files:
+        # Pika answers with a quote that needs approval. Other raw fields can hold credentials.
+        reply = {key: result.raw[key] for key in ("quote", "request_id") if key in result.raw}
+        print(f"{result.backend} returned no image. {json.dumps(reply) if reply else ''}".rstrip(), file=sys.stderr)
+        raise SystemExit(1)
 
 
 def query(backend: str, job_id: str, *, output: str | None = None, overwrite: bool = False) -> None:

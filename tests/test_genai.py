@@ -212,6 +212,20 @@ def test_models_when_labelled_by_kind_or_tool_then_list_only_image_models(
         {"id": "e", "tool": "create-audio"},
         {"id": "f", "tool": "create-image"},
         {"id": "g"},
+        {"id": "h", "command": "text_to_image"},
+        {"id": "i", "command": "image_to_video"},
     ]
     cli("models", "gemini")
-    assert capsys.readouterr().out.split() == ["a", "c", "f", "g"]
+    assert capsys.readouterr().out.split() == ["a", "c", "f", "g", "h"]
+
+
+def test_generate_when_backend_only_quotes_then_print_quote_and_fail(
+    api: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.result.files = ()
+    api.result.raw = {"quote": {"credits": 20}, "request_id": "quote-001", "token": "hidden"}
+    with pytest.raises(SystemExit) as stop:
+        cli("generate", "sky")
+    streams = capsys.readouterr()
+    assert stop.value.code == 1 and not streams.out
+    assert "quote-001" in streams.err and '"credits": 20' in streams.err and "hidden" not in streams.err

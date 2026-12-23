@@ -15,7 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `generate`, `edit`, `backends`, `models` and `query` commands and standalone scripts use
   `twat-genai[all]>=3.0.0` through the `genai` or `all` extra. Generation supports dry runs and
   prints saved paths to stdout. Pending jobs print a collection command on stderr.
-  All 490 tests passed offline, including a second run with the local `twat_genai` checkout.
   Both generation and editing passed dry runs with network access blocked.
 - Batch verbs for files or folders: `recanvas`, `border`, `quart`, `dpi`, `gray`, `matte`, `flatten`, `repalette`,
   `colormatch`, `halftone`, `colsep`, `scanify`, `dedup`, `sort`, `rename-match`, `optimize`, `rmbg`, `mask`,
@@ -34,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the command. Repeated options exit with status 2. Only `generate` and `edit` forward extra backend options. Use full names such as
   `--output`. Paths and prompts stay literal, including `2024_01`. Use `--` before literal arguments.
 - `models` hides models that a backend labels as video or audio. An empty `--backend` is an error.
+  A reply without an image, such as a Pika quote, is printed on stderr and exits with status 1.
 - `rename-match` works on Windows, where the reserved target name used to block the move itself.
 - `scale`, `crop`, `outcrop`, `normalize` and `convert` now take `INPUTS...` and `--output` instead of
   `INPUT OUTPUT`; `crop` takes `--box L,T,R,B` instead of four positionals.
@@ -67,7 +67,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An unreadable input folder raises an error. Recursive scans warn on stderr for unreadable
   subfolders, keep results from readable folders and exit with status 1.
 - Concurrent JPEG optimisations now restore Pillow's original `MAXBLOCK` setting.
-- All 497 tests passed offline with Hatch, including seven new regression cases. Ruff lint and formatting passed.
 - Folder scans report and skip symbolic links, including in `psd-layers`. Direct file links remain usable.
 - Each batch checks all output names together, including refined deltas and optional JPEGs. Two outputs
   cannot refer to the same file even with `--overwrite`.
