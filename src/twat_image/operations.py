@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageOps
 
 from twat_image.geometry import crop_image, outcrop_image
+from twat_image.scale import scale_image
 
 ResamplingFilter = Image.Resampling.LANCZOS
 
@@ -47,29 +48,6 @@ def normalize_image(image: Image.Image, *, autocontrast: bool = True, equalize: 
     if equalize:
         result = ImageOps.equalize(result)
     return result
-
-
-def scale_image(
-    image: Image.Image, *, width: int | None = None, height: int | None = None, factor: float | None = None
-) -> Image.Image:
-    """Resize an image by explicit dimensions or by a scale factor."""
-    if factor is not None:
-        if factor <= 0:
-            msg = "factor must be greater than zero"
-            raise ValueError(msg)
-        width = max(1, round(image.width * factor))
-        height = max(1, round(image.height * factor))
-    elif width is None and height is None:
-        msg = "provide width, height, or factor"
-        raise ValueError(msg)
-    elif width is None:
-        width = max(1, round(image.width * (height or image.height) / image.height))
-    elif height is None:
-        height = max(1, round(image.height * width / image.width))
-    if width is None or height is None:
-        msg = "provide width, height, or factor"
-        raise ValueError(msg)
-    return image.resize((width, height), ResamplingFilter)
 
 
 def convert_image(input_path: str | Path, output_path: str | Path, *, fmt: str | None = None) -> Path:

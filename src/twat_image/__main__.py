@@ -9,14 +9,16 @@ import fire
 from PIL import Image
 
 from twat_image.__version__ import __version__
+from twat_image.dpi import dpi
 from twat_image.geometry import border, crop, outcrop, quart, resize_canvas
 from twat_image.gray2alpha import gray2alpha
 from twat_image.operations import (
     convert_image,
     normalize_image,
     read_image_metadata,
-    scale_image,
 )
+
+from twat_image.scale import scale
 
 
 def _version() -> str:
@@ -35,19 +37,6 @@ def _info(path: str) -> dict:
         "format": meta.format,
         "fingerprint": meta.fingerprint,
     }
-
-
-def _scale(
-    input_path: str,
-    output_path: str,
-    *,
-    width: int | None = None,
-    height: int | None = None,
-    factor: float | None = None,
-) -> None:
-    """Resize an image by explicit dimensions or by a scale factor."""
-    with Image.open(Path(input_path)) as im:
-        scale_image(im, width=width, height=height, factor=factor).save(output_path)
 
 
 def _normalize(input_path: str, output_path: str, *, equalize: bool = False) -> None:
@@ -86,7 +75,8 @@ COMMANDS: dict[str, object] = {
     "version": _version,
     "gray2alpha": gray2alpha,
     "info": _info,
-    "scale": _scale,
+    "scale": scale,
+    "dpi": dpi,
     "crop": crop,
     "outcrop": outcrop,
     "recanvas": resize_canvas,
@@ -121,7 +111,7 @@ def cmd_info() -> None:
 
 def cmd_scale() -> None:
     """Entry point for twat-image-scale."""
-    fire.Fire(_scale, name="twat-image-scale")
+    fire.Fire(scale, name="twat-image-scale")
 
 
 def cmd_crop() -> None:
@@ -147,6 +137,11 @@ def cmd_border() -> None:
 def cmd_quart() -> None:
     """Entry point for twat-image-quart."""
     fire.Fire(quart, name="twat-image-quart")
+
+
+def cmd_dpi() -> None:
+    """Entry point for twat-image-dpi."""
+    fire.Fire(dpi, name="twat-image-dpi")
 
 
 def cmd_normalize() -> None:

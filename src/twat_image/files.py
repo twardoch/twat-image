@@ -6,7 +6,9 @@ from __future__ import annotations
 import os
 import tempfile
 from collections.abc import Callable, Sequence
+from importlib import import_module
 from pathlib import Path
+from types import ModuleType
 
 from PIL import Image, ImageColor, ImageOps
 
@@ -138,3 +140,12 @@ def run_batch(
         str(save_image(transform(load_image(src)), dst, overwrite=overwrite))
         for src, dst in zip(sources, outputs, strict=True)
     ]
+
+
+def require(module: str, extra: str) -> ModuleType:
+    """Import an optional dependency, naming the extra that provides it."""
+    try:
+        return import_module(module)
+    except ImportError as exc:
+        msg = f"{module} is not available; install it with: pip install 'twat-image[{extra}]'"
+        raise ImportError(msg) from exc
